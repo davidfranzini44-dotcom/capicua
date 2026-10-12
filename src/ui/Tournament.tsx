@@ -19,6 +19,8 @@ import { ChipBalance, useErrorText } from './common';
 import { InviteFriendsSheet } from './Friends';
 import { markTrophySeen, trophySeen } from '../lib/tournamentPlace';
 import { ChampionCelebration, TrophyCup } from './Trophies';
+import { PrizeBanner, PrizeClaimSheet, PrizeRules, RealPrizeCard } from './Prizes';
+import { useMyPrizeClaims } from '../lib/prizes';
 
 const inviteUrl = (code: string) => `${location.origin}${location.pathname}?torneo=${code}`;
 
@@ -143,7 +145,9 @@ export function TournamentForm({ profile, guest, official = false, onBack, onCre
         <label className="label">{t.tour.sizeLbl}</label>
         <Seg value={s.size} options={TOURNAMENT_SIZES.map((n) => [n, `${n} ${unit}`] as [TournamentSettings['size'], string])} onChange={(v) => set('size', v)} />
         <label className="label">{t.tour.buyInLbl}</label>
-        {guest && !official ? (
+        {official && s.realPrize?.trim() ? (
+          <p className="fine left tour-official-note">🎁 {t.tour.realPrizeFree}</p>
+        ) : guest && !official ? (
           <p className="fine left people-only">🔒 {t.guestFreeOnly}</p>
         ) : (
           <>
@@ -169,6 +173,16 @@ export function TournamentForm({ profile, guest, official = false, onBack, onCre
             <label className="tour-check">
               <input type="checkbox" checked={!!s.featured} onChange={(e) => set('featured', e.target.checked)} /> {t.tour.featureLbl}
             </label>
+            <label className="label">{t.tour.realPrizeLbl}</label>
+            <input className="text-input" maxLength={TOURNAMENT.realPrizeMax} placeholder={t.tour.realPrizePh} value={s.realPrize ?? ''}
+              onChange={(e) => setS((x) => ({ ...x, realPrize: e.target.value, ...(e.target.value.trim() ? { buyIn: 0 } : {}) }))} />
+            {!!s.realPrize?.trim() && (
+              <>
+                <label className="label">{t.tour.realPrizeSecondLbl}</label>
+                <input className="text-input" maxLength={TOURNAMENT.realPrizeMax} placeholder={t.tour.realPrizeSecondPh}
+                  value={s.realPrizeSecond ?? ''} onChange={(e) => set('realPrizeSecond', e.target.value)} />
+              </>
+            )}
           </>
         )}
         <label className="label">{t.targetLbl}</label>
@@ -202,8 +216,10 @@ export function TournamentForm({ profile, guest, official = false, onBack, onCre
 // ---------- the tournament screen ----------
 
 /** A tournament by id, or an invite by code. Non-members see the invite preview until they sign up. */
-export function TournamentScreen({ id, code, uid, profile, onBack, onRoom, onWatch }: {
+export function TournamentScreen({ id, code, uid, profile, guest = false, onBack, onRoom, onWatch }: {
   id?: string; code?: string; uid: string; profile: Profile; onBack: () => void; onRoom: (roomId: string) => void;
+  /** A guest can't sign up for a real prize (Google account first). */
+  guest?: boolean;
   /** Watch one of this tournament's matches as a spectator. */
   onWatch?: (roomId: string, tournamentId: string) => void;
 }) {
@@ -219,6 +235,18 @@ export function TournamentScreen({ id, code, uid, profile, onBack, onRoom, onWat
   useEffect(() => {
     supabase.rpc('is_admin').then(({ data: ok }) => setAdmin(ok === true), () => {});
   }, []);
+
+  // A real prize won here: "Reclamar premio".
+  const claims = useMyPrizeClaims(uid);
+  const [prizeOpen, setPrizeOpen] = useState<string | null>(null);
+  const myClaims = claims.list.filter((c) => c.tournament_id === tid);
+  const claimOpen = prizeOpen ? claims.list.find((c) => c.id === prizeOpen) : null;
+  const prize = (
+    <>
+      <PrizeBanner claims={myClaims} onOpen={setPrizeOpen} />
+      {claimOpen && <PrizeClaimSheet claim={claimOpen} onClose={() => setPrizeOpen(null)} onChanged={claims.reload} />}
+    </>
+  );
 
   const needPeek = !tid || data.missing;
   useEffect(() => {
@@ -278,7 +306,9 @@ export function TournamentScreen({ id, code, uid, profile, onBack, onRoom, onWat
     return (
       <div className="screen tour-screen">
         {top}
-        {peek && <TournamentInvite peek={peek} busy={busy} onJoin={(entryId) => run(() => api('tournament_join', { id: peek.id, entryId }))} />}
+        {prize}
+        {peek && <TournamentInvite peek={peek} busy={busy} guest={guest}
+          onJoin={(entryId) => run(() => api('tournament_join', { id: peek.id, entryId, prizeRules: !!peek.realPrize }))} />}
         {!peek && !error && <p className="fine">{t.loading}</p>}
         {error && <p className="error">{error}</p>}
       </div>
@@ -289,6 +319,7 @@ export function TournamentScreen({ id, code, uid, profile, onBack, onRoom, onWat
   return (
     <div className="screen tour-screen">
       {top}
+      {prize}
       <TournamentView
         tour={data.t} entries={data.entries} matches={data.matches} checkins={data.checkins} names={data.names} uid={uid} busy={busy}
         admin={admin} pairs={data.pairs} xp={data.xp}
@@ -385,6 +416,7 @@ export function TournamentView(p: TournamentViewProps) {
         {admin && !isHost && <small className="tour-admin-note">🛡️ {t.tour.adminNote}</small>}
       </header>
       {tour.description && <p className="tour-desc">{tour.description}</p>}
+      {tour.real_prize && <RealPrizeCard first={tour.real_prize} second={tour.real_prize_second} />}
       {scheduled !== null && (
         <section className={`card tour-clock ${checkInIsOpen ? 'open' : ''}`}>
           <div className="tc-when">
@@ -620,6 +652,9 @@ function EditTournamentSheet({ tour, admin, busy, onSave, onClose }: {
   const [visibility, setVisibility] = useState<Visibility>(tour.visibility ?? 'private');
   const [prize, setPrize] = useState(tour.prize ?? 0);
   const [description, setDescription] = useState(tour.description ?? '');
+  const [realPrize, setRealPrize] = useState(tour.real_prize ?? '');
+  const [realPrizeSecond, setRealPrizeSecond] = useState(tour.real_prize_second ?? '');
+  const realPrizeOk = admin && tour.official && tour.buy_in === 0;
   // The start: as it is, minutes from now, or a time typed in.
   const [startIn, setStartIn] = useState<'keep' | number | 'custom'>('keep');
   const [custom, setCustom] = useState(() => localInput(tour.starts_at ? new Date(tour.starts_at).getTime() : Date.now() + 60 * 60_000));
@@ -638,6 +673,8 @@ function EditTournamentSheet({ tour, admin, busy, onSave, onClose }: {
     if (!tour.official && visibility !== (tour.visibility ?? 'private')) c.visibility = visibility;
     if (admin && tour.official && prize !== tour.prize) c.prize = prize;
     if (admin && tour.official && description.trim() !== (tour.description ?? '')) c.description = description;
+    if (realPrizeOk && realPrize.trim() !== (tour.real_prize ?? '')) c.realPrize = realPrize;
+    if (realPrizeOk && realPrizeSecond.trim() !== (tour.real_prize_second ?? '')) c.realPrizeSecond = realPrizeSecond;
     if (startsAt !== null) c.startsAt = startIn === 'custom' ? new Date(custom).getTime() : Date.now() + (startIn as number) * 60_000;
     if (Object.keys(c).length) onSave(c);
     else onClose();
@@ -659,6 +696,20 @@ function EditTournamentSheet({ tour, admin, busy, onSave, onClose }: {
             <label className="label">{t.tour.descLbl}</label>
             <textarea className="text-input tour-desc-input" rows={3} maxLength={TOURNAMENT.descriptionMax} placeholder={t.tour.descPh}
               value={description} onChange={(e) => setDescription(e.target.value)} />
+            {realPrizeOk && (
+              <>
+                <label className="label">{t.tour.realPrizeLbl}</label>
+                <input className="text-input" maxLength={TOURNAMENT.realPrizeMax} placeholder={t.tour.realPrizePh}
+                  value={realPrize} onChange={(e) => setRealPrize(e.target.value)} />
+                {!!realPrize.trim() && (
+                  <>
+                    <label className="label">{t.tour.realPrizeSecondLbl}</label>
+                    <input className="text-input" maxLength={TOURNAMENT.realPrizeMax} placeholder={t.tour.realPrizeSecondPh}
+                      value={realPrizeSecond} onChange={(e) => setRealPrizeSecond(e.target.value)} />
+                  </>
+                )}
+              </>
+            )}
           </>
         )}
         <label className="label">{t.tour.startLbl}</label>
@@ -838,8 +889,13 @@ function ShareBox({ id, code, name }: { id: string; code: string; name: string }
 
 // ---------- invite ----------
 
-export function TournamentInvite({ peek, busy, onJoin }: { peek: TournamentPeek; busy: boolean; onJoin: (entryId?: string) => void }) {
+export function TournamentInvite({ peek, busy, guest = false, onJoin }: {
+  peek: TournamentPeek; busy: boolean; guest?: boolean; onJoin: (entryId?: string) => void;
+}) {
   const { t, lang } = useI18n();
+  // A real prize: the rules accepted (and a Google account) before signing up.
+  const [accepted, setAccepted] = useState(false);
+  const blocked = !!peek.realPrize && (guest || !accepted);
   const people = peek.entries.reduce((n, e) => n + e.names.length, 0);
   const capacity = peek.size * (peek.mode === '2v2' ? 2 : 1);
   const full = people >= capacity;
@@ -867,6 +923,7 @@ export function TournamentInvite({ peek, busy, onJoin }: { peek: TournamentPeek;
         )}
       </header>
       {peek.description && <p className="tour-desc">{peek.description}</p>}
+      {peek.realPrize && <RealPrizeCard first={peek.realPrize} second={peek.realPrizeSecond} />}
       {startsAt !== null && open && <p className="fine">{t.tour.checkInRule}</p>}
       {(peek.buyIn > 0 || peek.pot > 0) && (
         <div className="tour-pot">
@@ -883,7 +940,7 @@ export function TournamentInvite({ peek, busy, onJoin }: { peek: TournamentPeek;
             <span className="te-name">{e.names.join(' & ')}</span>
             {e.open && <span className="te-open">{t.tour.lookingPartner}</span>}
             {e.open && open && !full && (
-              <button className="btn ghost te-join" disabled={busy} onClick={() => onJoin(e.id)}>{t.tour.joinPair} {e.names[0]}</button>
+              <button className="btn ghost te-join" disabled={busy || blocked} onClick={() => onJoin(e.id)}>{t.tour.joinPair} {e.names[0]}</button>
             )}
           </div>
         ))}
@@ -892,7 +949,8 @@ export function TournamentInvite({ peek, busy, onJoin }: { peek: TournamentPeek;
         <p className="fine">{t.tour.alreadyStarted}</p>
       ) : (
         <>
-          <button className="btn primary wide" disabled={busy || full} onClick={() => onJoin()}>
+          {peek.realPrize && <PrizeRules accepted={accepted} onAccept={setAccepted} guest={guest} />}
+          <button className="btn primary wide" disabled={busy || full || blocked} onClick={() => onJoin()}>
             {peek.mode === '2v2' ? t.tour.newPair : t.tour.join}{peek.buyIn > 0 ? ` · 🪙 ${peek.buyIn.toLocaleString()}` : ''}
           </button>
           {peek.mode === '2v2' && <p className="fine">{t.tour.soloNote}</p>}
@@ -956,7 +1014,7 @@ function OpenTournamentRow({ x, onOpen }: { x: PublicTournament; onOpen: (id: st
       <span className="tr-name">{x.official && <em className="tr-badge">{t.tour.officialBadge}</em>}{x.name}</span>
       <span className="tr-meta">
         {x.host} · {t.modes[x.mode].name} · {x.buy_in ? `🪙 ${x.buy_in.toLocaleString()}` : t.free}
-        {x.prize > 0 && ` · 🏆 ${x.pot.toLocaleString()}`}
+        {x.real_prize ? ` · 🎁 ${x.real_prize}` : x.prize > 0 ? ` · 🏆 ${x.pot.toLocaleString()}` : ''}
         {x.starts_at && ` · 🕘 ${whenText(new Date(x.starts_at).getTime(), lang, t)}`}
       </span>
       <span className={`phase-chip ${full ? 'finished' : 'lobby'}`}>{full ? t.tour.full : `${x.people}/${x.capacity}`}</span>
@@ -991,11 +1049,13 @@ const shortChips = (n: number) => (n >= 1000 ? `${Number((n / 1000).toFixed(n < 
 function EventMedal({ x, onOpen }: { x: PublicTournament; onOpen: (id: string) => void }) {
   const { t, lang } = useI18n();
   const at = x.starts_at ? new Date(x.starts_at).getTime() : null;
-  const label = [x.name, at && whenText(at, lang, t), x.pot > 0 ? `${t.tour.prize} 🪙 ${x.pot.toLocaleString()}` : null].filter(Boolean).join(' · ');
+  const label = [x.name, at && whenText(at, lang, t), x.real_prize ? `🎁 ${x.real_prize}` : x.pot > 0 ? `${t.tour.prize} 🪙 ${x.pot.toLocaleString()}` : null]
+    .filter(Boolean).join(' · ');
   return (
     <button className={`event-medal ${x.official ? 'official' : ''}`} onClick={() => onOpen(x.id)} aria-label={label} title={label}>
       <span className="em-ring"><TrophyCup size={40} /></span>
-      {x.pot > 0 && <span className="em-prize">🪙 {shortChips(x.pot)}</span>}
+      {x.real_prize ? <span className="em-prize real">🎁 {t.tour.realPill}</span>
+        : x.pot > 0 && <span className="em-prize">🪙 {shortChips(x.pot)}</span>}
       <span className="em-ribbon">{t.tour.ribbon}</span>
       {at && <span className="em-when"><b>{dayOf(at, lang, t)}</b><span>{timeOf(at, lang)}</span></span>}
     </button>

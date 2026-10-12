@@ -54,6 +54,10 @@ export const TOURNAMENT = {
   /** The house prize an admin may add to an official tournament. */
   maxPrize: 1_000_000,
   descriptionMax: 200,
+  /** A real prize, as the admin words it ("RD$5,000 por transferencia"). */
+  realPrizeMax: 120,
+  /** Winners have this long after the final to claim a real prize. */
+  claimDays: 30,
 };
 
 export const playersPerEntry = (mode: TournamentMode) => (mode === '2v2' ? 2 : 1);
@@ -90,6 +94,19 @@ export interface TournamentSettings {
   description?: string;
   /** Official only: show it on the home screen from the start. */
   featured?: boolean;
+  /**
+   * Official only: a real prize for the champion (and optionally the runner-up), in the admin's
+   * words. Never with a buy-in: entry is free, so playing for it is never a bet. Winners claim it
+   * after checking their identity (18+, one claim per person).
+   */
+  realPrize?: string;
+  realPrizeSecond?: string;
+}
+
+/** Tidy a real-prize text like a description, up to 120 characters; '' when empty, null when too long. */
+export function cleanRealPrize(d: unknown): string | null {
+  const s = cleanDescription(d);
+  return s === null || s.length > TOURNAMENT.realPrizeMax ? null : s;
 }
 
 /** Tidy a description: trimmed, single spaces, no control characters; '' when empty. Null when too long. */
@@ -139,7 +156,15 @@ export function validateTournament(s: Partial<TournamentSettings>, now = Date.no
       if (d) out.description = d;
     }
     if (s.featured) out.featured = true;
-  } else if (s.prize || s.description || s.featured) {
+    const first = s.realPrize === undefined ? '' : cleanRealPrize(s.realPrize);
+    const second = s.realPrizeSecond === undefined ? '' : cleanRealPrize(s.realPrizeSecond);
+    if (first === null || second === null) return null;
+    // A second-place prize needs a first; a real prize needs free entry.
+    if (second && !first) return null;
+    if (first && out.buyIn > 0) return null;
+    if (first) out.realPrize = first;
+    if (second) out.realPrizeSecond = second;
+  } else if (s.prize || s.description || s.featured || s.realPrize || s.realPrizeSecond) {
     // Only the house adds prizes, descriptions and home-screen spots.
     return null;
   }
@@ -163,6 +188,9 @@ export interface TournamentEdit {
   visibility?: Visibility;
   prize?: number;
   description?: string;
+  /** Admin, official and free tournaments only: '' takes the prize away. */
+  realPrize?: string;
+  realPrizeSecond?: string;
 }
 
 export function validateTournamentEdit(c: TournamentEdit, admin: boolean, now = Date.now()): TournamentEdit | null {
@@ -209,6 +237,12 @@ export function validateTournamentEdit(c: TournamentEdit, admin: boolean, now = 
     const d = cleanDescription(c.description);
     if (!admin || d === null) return null;
     out.description = d;
+  }
+  for (const k of ['realPrize', 'realPrizeSecond'] as const) {
+    if (c[k] === undefined) continue;
+    const d = cleanRealPrize(c[k]);
+    if (!admin || d === null) return null;
+    out[k] = d;
   }
   return Object.keys(out).length ? out : null;
 }

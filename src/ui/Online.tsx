@@ -19,6 +19,8 @@ import { ShopTab } from './Shop';
 import { FeaturedTournaments, TournamentForm, TournamentScreen, TournamentsSection } from './Tournament';
 import { TournamentHistoryList } from './Trophies';
 import { useTournamentHistory } from '../lib/useTournament';
+import { useMyPrizeClaims } from '../lib/prizes';
+import { PrizeBanner, PrizeClaimSheet } from './Prizes';
 import { FriendsSection, InviteToast, joinInvitedRoom, LastSeenRow, PushRow, QuickInviteSheet } from './Friends';
 import { usePresenceHeartbeat } from '../lib/presence';
 import { SpectatorsHearRow } from './Spectators';
@@ -44,7 +46,8 @@ const WatchScreen = lazy(() => import('./Watch'));
 export const inviteCodeFromUrl = () => new URLSearchParams(location.search).get('sala')?.toUpperCase() ?? null;
 
 type View =
-  | { kind: 'main'; tab: Tab; notice?: string; inbox?: true | string }
+  /** `prize`: a real-prize claim to open (back from Didit, or from the "you won" notification). */
+  | { kind: 'main'; tab: Tab; notice?: string; inbox?: true | string; prize?: string }
   | { kind: 'queue'; stake: number; mode: Mode; ruleset?: Ruleset; notice?: string }
   | { kind: 'room'; roomId: string }
   | { kind: 'custom'; inviteFriend?: string }
@@ -91,6 +94,12 @@ export function Online() {
     if (torneo) {
       history.replaceState(null, '', location.pathname);
       return setView({ kind: 'tournament', code: torneo.toUpperCase() });
+    }
+    // A real prize: back from Didit's identity check, or the "you won" notification — …/?premio=<claim>
+    const premio = new URLSearchParams(location.search).get('premio');
+    if (premio) {
+      history.replaceState(null, '', location.pathname);
+      return setView({ kind: 'main', tab: 'home', prize: premio });
     }
     // From a notification: an invite to accept, or the friends list.
     const params = new URLSearchParams(location.search);
@@ -209,7 +218,7 @@ export function Online() {
         return (
           <TournamentScreen
             key={view.id ?? view.code}
-            id={view.id} code={view.code} uid={uid!} profile={profile}
+            id={view.id} code={view.code} uid={uid!} profile={profile} guest={guest}
             onBack={() => setView(view.back === 'home' ? home : view.back === 'admin' ? { kind: 'admin' } : { kind: 'main', tab: 'tables' })}
             onRoom={(roomId) => setView({ kind: 'room', roomId })}
             onWatch={(roomId, tournamentId) => setView({ kind: 'watchMatch', roomId, tournamentId })}
@@ -260,6 +269,7 @@ export function Online() {
             tab={view.kind === 'main' ? view.tab : 'home'}
             notice={view.kind === 'main' ? view.notice : undefined}
             openInbox={view.kind === 'main' ? view.inbox : undefined}
+            openPrize={view.kind === 'main' ? view.prize : undefined}
             onTab={(tab) => setView({ kind: 'main', tab })}
             onPractice={(mode, ruleset) => setView({ kind: 'practice', mode, ruleset })}
             onQueue={joinQueue}
@@ -314,6 +324,8 @@ interface MainProps {
   tab: Tab;
   notice?: string;
   openInbox?: true | string;
+  /** A real-prize claim to open, just back from Didit. */
+  openPrize?: string;
   onTab: (t: Tab) => void;
   onPractice: (mode: Mode, ruleset?: Ruleset) => void;
   onSignIn?: () => void;
@@ -380,6 +392,11 @@ export function MainScreen(p: MainProps) {
   }, [refreshPush]);
   const closeSheet = useCallback(() => setSheet(null), []);
   useEffect(() => { if (p.openInbox) setSheet('inbox'); }, [p.openInbox]);
+  // Real prizes this player won: the banner on Inicio and "Reclamar premio".
+  const prizes = useMyPrizeClaims(signedIn && !p.guest ? p.profile!.id : undefined);
+  const [prizeOpen, setPrizeOpen] = useState<{ id: string; back: boolean } | null>(null);
+  useEffect(() => { if (p.openPrize) setPrizeOpen({ id: p.openPrize, back: true }); }, [p.openPrize]);
+  const prizeClaim = prizeOpen ? prizes.list.find((c) => c.id === prizeOpen.id) ?? null : null;
 
   // Suggest the home-screen install after a moment on Inicio — never on top of another sheet,
   // and not after the notifications prompt already said to install (iPhone).
@@ -440,6 +457,7 @@ export function MainScreen(p: MainProps) {
         missions={signedIn && missions.missions.length
           ? { done: missions.done, total: missions.missions.length, claimable: missions.claimable, onOpen: () => setSheet('missions') }
           : undefined}
+        prizeBanner={<PrizeBanner claims={prizes.list} onOpen={(id) => setPrizeOpen({ id, back: false })} />}
         tournaments={
           <FeaturedTournaments enabled={p.online} onOpen={(id) => (signedIn ? p.onTournament?.(id, 'home') : p.onSignIn?.())} />
         }
@@ -529,6 +547,9 @@ export function MainScreen(p: MainProps) {
             p.onRoom?.(roomId);
           })}
         />
+      )}
+      {prizeClaim && (
+        <PrizeClaimSheet claim={prizeClaim} autoCheck={prizeOpen?.back} onClose={() => setPrizeOpen(null)} onChanged={prizes.reload} />
       )}
       {modeSheet && (
         <ModeSheet

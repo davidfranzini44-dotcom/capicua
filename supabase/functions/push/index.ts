@@ -53,7 +53,8 @@ type Payload =
   | { kind: 'direct_message'; from: string; name: string; body: string }
   | { kind: 'friend_request' | 'friend_accepted'; name: string }
   | { kind: 'match_ready' | 'match_last_call' | 'checkin_missed' | 'tournament_cancelled'; name: string; code: string }
-  | { kind: 'checkin_open' | 'checkin_last' | 'tournament_soon'; name: string; code: string; minutes: number };
+  | { kind: 'checkin_open' | 'checkin_last' | 'tournament_soon'; name: string; code: string; minutes: number }
+  | { kind: 'prize_won'; name: string; prize: string; claim: string };
 
 interface Message { title: string; body: string; url: string; tag: string; ttl: number }
 
@@ -125,6 +126,13 @@ export function message(p: Payload, lang: 'es' | 'en'): Message | null {
         title: es ? '⏰ Últimos minutos para el check-in' : '⏰ Last minutes to check in',
         body: es ? `${p.name} empieza en ${p.minutes} min. Toca para confirmar que estás.` : `${p.name} starts in ${p.minutes} min. Tap to confirm you're in.`,
         url: `/?torneo=${encodeURIComponent(p.code)}`, tag: 'checkin', ttl: 180,
+      };
+    case 'prize_won':
+      // A real prize (official tournament): claim it with an ID check within 30 days.
+      return {
+        title: es ? '🎁 ¡Ganaste un premio real!' : '🎁 You won a real prize!',
+        body: es ? `${p.prize} en «${p.name}». Reclámalo en Capicúa: tienes 30 días.` : `${p.prize} in “${p.name}”. Claim it in Capicúa within 30 days.`,
+        url: `/?premio=${encodeURIComponent(p.claim)}`, tag: 'prize', ttl: 86_400,
       };
     case 'tournament_soon': {
       // A few hours before the start, to everyone signed up (migration 20261017000000).

@@ -160,6 +160,19 @@ describe('settings', () => {
     expect(validateTournament({ ...ok, official: true, description: 'x'.repeat(201) })).toBeNull();
   });
 
+  it('a real prize: official only, never with a buy-in, a second place only after a first', () => {
+    const free = { ...ok, buyIn: 0, official: true };
+    expect(validateTournament({ ...free, realPrize: '  RD$5,000   por transferencia ', realPrizeSecond: 'Recarga de RD$500' }))
+      .toMatchObject({ realPrize: 'RD$5,000 por transferencia', realPrizeSecond: 'Recarga de RD$500' });
+    expect(validateTournament({ ...free, realPrize: '   ' })?.realPrize).toBeUndefined();
+    expect(validateTournament({ ...free, buyIn: 500, realPrize: 'RD$5,000' })).toBeNull();
+    expect(validateTournament({ ...free, realPrizeSecond: 'Recarga' })).toBeNull();
+    expect(validateTournament({ ...free, realPrize: 'x'.repeat(121) })).toBeNull();
+    expect(validateTournament({ ...ok, buyIn: 0, realPrize: 'RD$5,000' })).toBeNull();
+    expect(validateTournamentEdit({ realPrize: 'Celular' }, false)).toBeNull();
+    expect(validateTournamentEdit({ realPrize: ' Celular ', realPrizeSecond: '' }, true)).toEqual({ realPrize: 'Celular', realPrizeSecond: '' });
+  });
+
   it('only the house adds prizes, descriptions and home-screen spots', () => {
     expect(validateTournament({ ...ok, prize: 500 })).toBeNull();
     expect(validateTournament({ ...ok, description: 'hola' })).toBeNull();

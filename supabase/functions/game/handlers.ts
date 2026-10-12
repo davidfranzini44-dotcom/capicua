@@ -27,6 +27,7 @@ import {
 import { canUse, chipPrice, lookById } from '../_shared/cosmetics.ts';
 import { pickWeighted, sponsorMatches, validateSponsor } from '../_shared/sponsors.ts';
 import { networkOf, pairKey, pickGroup, shuffled } from '../_shared/fairplay.ts';
+import { ADULT_AGE, ageOn, cleanPhone, docLast4, readDecision } from '../_shared/kyc.ts';
 import { db } from './db.ts';
 import { createCheckout, ShopError } from './purchases.ts';
 
@@ -89,6 +90,9 @@ interface TournamentDb {
   prize: number;
   description: string | null;
   announced_at: Date | null;
+  /** Migration 20261020000000: a real prize (official, free entry), claimed with an ID check. */
+  real_prize: string | null;
+  real_prize_second: string | null;
 }
 interface EntryDb { id: string; player1: string; player2: string | null }
 interface MatchDb {
@@ -793,6 +797,20 @@ async function finishTournament(tx: Tx, t: TournamentDb, champion: string | null
     await tx`update profiles set tournaments_won = tournaments_won + 1, xp = xp + ${TOURNAMENT.championXp} where id = ${uid}`;
   }
   for (const uid of seconds) await tx`update profiles set xp = xp + ${TOURNAMENT.runnerUpXp} where id = ${uid}`;
+  // A real prize: each winning player claims it (WhatsApp + an ID check) within 30 days.
+  if (t.real_prize) {
+    const claimBy = new Date(Date.now() + TOURNAMENT.claimDays * 86_400_000);
+    const winners: [string, 1 | 2, string][] = [
+      ...players(champion).map((u) => [u, 1, t.real_prize!] as [string, 1, string]),
+      ...(t.real_prize_second ? seconds.map((u) => [u, 2, t.real_prize_second!] as [string, 2, string]) : []),
+    ];
+    for (const [u, place, prize] of winners) {
+      const [c] = await tx`
+        insert into prize_claims (tournament_id, user_id, place, prize, claim_by)
+        values (${t.id}, ${u}, ${place}, ${prize}, ${claimBy}) on conflict do nothing returning id`;
+      if (c) await notify(tx, u, { kind: 'prize_won', name: t.name, prize, claim: c.id });
+    }
+  }
 }
 
 /**
@@ -845,6 +863,36 @@ async function playOutAbandoned(tx: Tx, roomId: string) {
   }
   await saveGame(tx, room, game, s, seats, true);
 }
+
+// ---------- real prizes: identity checks with Didit ----------
+
+const DIDIT_BASE = 'https://verification.didit.me';
+/** "Verificacion Cedula RD" (the same Didit flow Reparando uses); app_secrets.didit_workflow_id overrides it. */
+const DIDIT_WORKFLOW = '657c955c-8aa0-4844-b2d2-d344269accd3';
+const SITE = 'https://domino-apuestas.vercel.app';
+
+interface ClaimDb {
+  id: string; tournament_id: string; user_id: string; place: number; prize: string;
+  status: 'pending' | 'verifying' | 'verified' | 'rejected' | 'paid' | 'expired';
+  reject_reason: string | null; phone: string | null; didit_session_id: string | null; didit_url: string | null;
+  didit_status: string | null; verified_name: string | null; claim_by: Date;
+}
+
+const appSecret = async (key: string): Promise<string | null> =>
+  ((await sql`select value from app_secrets where key = ${key}`)[0]?.value as string | undefined) ?? null;
+/** Saved by the admin in Admin → Premios (or DIDIT_API_KEY in the function's environment). */
+const diditKey = async () => (await appSecret('didit_api_key')) ?? Deno.env.get('DIDIT_API_KEY') ?? null;
+
+async function sha256Hex(s: string) {
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s));
+  return Array.from(new Uint8Array(digest)).map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+/** What the winner's screen needs (they can read their own row too). */
+const claimView = (c: ClaimDb) => ({
+  id: c.id, status: c.status, rejectReason: c.reject_reason, prize: c.prize, place: c.place,
+  claimBy: new Date(c.claim_by).toISOString(), diditStatus: c.didit_status, verifiedName: c.verified_name,
+});
 
 // ---------- actions ----------
 
@@ -1316,10 +1364,11 @@ export const handlers = {
       for (let i = 0; i < 8 && !t; i++) {
         [t] = await tx<TournamentDb[]>`
           insert into tournaments (code, name, host, mode, size, buy_in, rules, turn_seconds, seeding, partner_matching,
-                                   visibility, official, featured, prize, pot, description)
+                                   visibility, official, featured, prize, pot, description, real_prize, real_prize_second)
           values (${roomCode(Math.random, TOURNAMENT.codeLength)}, ${s.name}, ${uid}, ${s.mode}, ${s.size}, ${s.buyIn},
                   ${tx.json(tournamentRules(s) as never)}, ${s.turnSeconds}, ${s.seeding ?? 'random'}, ${s.partnerMatching ?? 'random'},
-                  ${visibility}, ${official}, ${official && !!s.featured}, ${prize}, ${prize}, ${official ? s.description ?? null : null})
+                  ${visibility}, ${official}, ${official && !!s.featured}, ${prize}, ${prize}, ${official ? s.description ?? null : null},
+                  ${official ? s.realPrize ?? null : null}, ${official ? s.realPrizeSecond ?? null : null})
           on conflict (code) do nothing returning *`;
       }
       if (!t) throw new HttpError(503, 'no_code_available');
@@ -1357,13 +1406,17 @@ export const handlers = {
       startsAt: t.starts_at ? new Date(t.starts_at).toISOString() : null,
       turnSeconds: t.turn_seconds, visibility: t.visibility ?? 'private', official: !!t.official,
       prize: Number(t.prize ?? 0), description: t.description ?? null,
+      realPrize: t.real_prize ?? null, realPrizeSecond: t.real_prize_second ?? null,
       member: t.host === uid || entries.some((e) => e.player1 === uid || e.player2 === uid),
       entries: entries.map((e) => ({ id: e.id, names: [e.name1, e.name2].filter(Boolean), open: t.mode === '2v2' && !e.player2 })),
     };
   },
 
-  /** Sign up: on your own, or (2v2, entryId) as the partner of someone still looking for one. */
-  async tournament_join(uid: string, { id, code, entryId }: { id?: string; code?: string; entryId?: string }) {
+  /**
+   * Sign up: on your own, or (2v2, entryId) as the partner of someone still looking for one. A
+   * real-prize tournament takes a Google account and the prize rules accepted (`prizeRules`).
+   */
+  async tournament_join(uid: string, { id, code, entryId, prizeRules }: { id?: string; code?: string; entryId?: string; prizeRules?: boolean }) {
     return await sql.begin(async (tx) => {
       const [row] = id
         ? await tx`select id from tournaments where id = ${id}`
@@ -1374,6 +1427,11 @@ export const handlers = {
       if (entries.some((e) => e.player1 === uid || e.player2 === uid)) return { id: t.id };
       if (t.phase !== 'lobby' || (t.starts_at && t.starts_at.getTime() <= Date.now())) throw new HttpError(409, 'tournament_started');
       await notBanned(tx, uid);
+      if (t.real_prize) {
+        if (await isGuest(tx, uid)) throw new HttpError(403, 'guest_no_prize');
+        if (prizeRules !== true) throw new HttpError(409, 'prize_rules_required');
+        await tx`insert into tournament_prize_consents (tournament_id, user_id) values (${t.id}, ${uid}) on conflict do nothing`;
+      }
       // Capacity counts people: in 2v2, solos pair up at the start, so 8 slots = 16 people however they signed up.
       const people = entries.reduce((n, e) => n + playersOf(e).length, 0);
       if (people >= t.size * playersPerEntry(t.mode)) throw new HttpError(409, 'tournament_full');
@@ -1506,6 +1564,13 @@ export const handlers = {
         if (c.prize !== undefined) await tx`update tournaments set pot = pot - prize + ${c.prize}, prize = ${c.prize} where id = ${t.id}`;
         if (c.description !== undefined) await tx`update tournaments set description = ${c.description || null} where id = ${t.id}`;
       }
+      if (c.realPrize !== undefined || c.realPrizeSecond !== undefined) {
+        if (!t.official || t.buy_in > 0) throw new HttpError(409, 'not_official');
+        const first = c.realPrize !== undefined ? c.realPrize || null : t.real_prize;
+        // No first prize, no second.
+        const second = first ? (c.realPrizeSecond !== undefined ? c.realPrizeSecond || null : t.real_prize_second) : null;
+        await tx`update tournaments set real_prize = ${first}, real_prize_second = ${second} where id = ${t.id}`;
+      }
       if (c.startsAt !== undefined) {
         const at = c.startsAt === null ? null : new Date(c.startsAt);
         await tx`update tournaments set starts_at = ${at}, reminded = 0 where id = ${t.id}`;
@@ -1573,7 +1638,7 @@ export const handlers = {
     return await sql`
       select t.id, t.code, t.name, t.mode, t.size, t.phase, t.seeding, t.starts_at, t.created_at, t.buy_in, h.display_name as host,
         (select count(*)::int from tournament_entries e where e.tournament_id = t.id) as entries,
-        t.visibility, t.official, t.featured, t.prize::int as prize, t.announced_at
+        t.visibility, t.official, t.featured, t.prize::int as prize, t.announced_at, t.real_prize
       from tournaments t join profiles h on h.id = t.host
       order by (t.phase = 'lobby') desc, (t.phase = 'playing') desc, t.created_at desc
       limit 60`;
@@ -1615,6 +1680,137 @@ export const handlers = {
         where not exists (select 1 from tournament_entries e where e.tournament_id = ${t.id} and s.user_id in (e.player1, e.player2))`;
       return { ok: true, sent: sent.length };
     });
+  },
+
+  // --- real prizes (official tournaments, migration 20261020000000) ---
+
+  /**
+   * "Reclamar premio": save the winner's WhatsApp and send them to Didit (cédula + selfie). A
+   * session still open is reused; after a decline or an expired session, a new one starts.
+   */
+  async prize_claim_start(uid: string, { id, phone }: { id: string; phone: string }) {
+    const tel = cleanPhone(phone);
+    if (!tel) throw new HttpError(400, 'bad_phone');
+    const [c] = await sql<ClaimDb[]>`select * from prize_claims where id = ${id} and user_id = ${uid}`;
+    if (!c) throw new HttpError(404, 'claim_not_found');
+    if (c.status === 'verified' || c.status === 'paid') return { status: c.status };
+    if (c.status === 'expired' || new Date(c.claim_by).getTime() < Date.now()) {
+      await sql`update prize_claims set status = 'expired' where id = ${c.id} and status in ('pending', 'verifying', 'rejected')`;
+      throw new HttpError(409, 'claim_expired');
+    }
+    if (c.status === 'verifying' && c.didit_url) {
+      await sql`update prize_claims set phone = ${tel} where id = ${c.id}`;
+      return { url: c.didit_url };
+    }
+    const key = await diditKey();
+    if (!key) throw new HttpError(503, 'kyc_not_configured');
+    const workflow = (await appSecret('didit_workflow_id')) ?? DIDIT_WORKFLOW;
+    const res = await fetch(`${DIDIT_BASE}/v2/session/`, {
+      method: 'POST',
+      headers: { 'x-api-key': key, 'content-type': 'application/json' },
+      body: JSON.stringify({ workflow_id: workflow, vendor_data: `capicua-prize:${c.id}`, callback: `${SITE}/?premio=${c.id}` }),
+      signal: AbortSignal.timeout(15_000),
+    }).catch(() => null);
+    const session = res ? await res.json().catch(() => ({})) : {};
+    const url = session?.url ?? session?.verification_url ?? session?.session_url;
+    if (!res?.ok || !url) {
+      console.error('didit session', res?.status, JSON.stringify(session).slice(0, 300));
+      throw new HttpError(502, 'kyc_unavailable');
+    }
+    await sql`
+      update prize_claims set phone = ${tel}, status = 'verifying', reject_reason = null,
+        didit_session_id = ${session.session_id ?? null}, didit_url = ${url}, didit_status = 'Not Started'
+      where id = ${c.id}`;
+    return { url };
+  },
+
+  /**
+   * Back from Didit (the winner, or the admin checking): read the decision and settle the claim.
+   * Approved → 18+ by the document's date of birth, and not the same person as another winner of
+   * this tournament → verified, keeping only the legal name and the document's last 4 digits.
+   */
+  async prize_claim_check(uid: string, { id }: { id: string }) {
+    const admin = await isAdmin(sql, uid);
+    const [c] = await sql<ClaimDb[]>`select * from prize_claims where id = ${id} and (user_id = ${uid} or ${admin})`;
+    if (!c) throw new HttpError(404, 'claim_not_found');
+    if (c.status !== 'verifying' || !c.didit_session_id) return claimView(c);
+    const key = await diditKey();
+    if (!key) throw new HttpError(503, 'kyc_not_configured');
+    const get = (v: string) => fetch(`${DIDIT_BASE}/${v}/session/${c.didit_session_id}/decision/`, {
+      headers: { 'x-api-key': key }, signal: AbortSignal.timeout(15_000),
+    }).catch(() => null);
+    let res = await get('v3');
+    if (!res?.ok) res = await get('v2');
+    if (!res?.ok) return claimView(c);
+    const r = readDecision(await res.json().catch(() => ({})));
+    const lower = r.status.toLowerCase();
+    let patch: Record<string, unknown>;
+    if (r.state === 'running' || r.state === 'review') {
+      patch = { didit_status: r.status || 'Not Started' };
+    } else if (r.state === 'declined' && (lower === 'expired' || lower === 'abandoned')) {
+      // The session ran out: back to the start, a new one next time.
+      patch = { status: 'pending', didit_status: r.status, didit_session_id: null, didit_url: null };
+    } else if (r.state === 'declined') {
+      patch = { status: 'rejected', reject_reason: 'declined', didit_status: r.status, didit_session_id: null, didit_url: null };
+    } else if (!r.birthDate) {
+      patch = { status: 'rejected', reject_reason: 'no_birth_date', didit_status: r.status, didit_session_id: null, didit_url: null };
+    } else if (ageOn(r.birthDate, Date.now()) < ADULT_AGE) {
+      patch = { status: 'rejected', reject_reason: 'under_18', didit_status: r.status };
+    } else {
+      const docHash = r.documentNumber ? await sha256Hex(((await appSecret('net_pepper')) ?? '') + r.documentNumber.replace(/\W/g, '').toUpperCase()) : null;
+      const [twin] = docHash ? await sql`
+        select 1 from prize_claims where tournament_id = ${c.tournament_id} and id <> ${c.id} and doc_hash = ${docHash}
+          and status in ('verified', 'paid')` : [];
+      patch = twin
+        ? { status: 'rejected', reject_reason: 'same_person', didit_status: r.status }
+        : {
+          status: 'verified', reject_reason: null, didit_status: r.status, verified_name: r.name,
+          doc_last4: r.documentNumber ? docLast4(r.documentNumber) : null, doc_hash: docHash,
+          expired_override: r.expiredOverride, verified_at: new Date(),
+        };
+    }
+    const [updated] = await sql<ClaimDb[]>`
+      update prize_claims set ${sql(patch)} where id = ${c.id} and status = 'verifying' returning *`;
+    return claimView(updated ?? c);
+  },
+
+  /** Admin → Premios: every claim, the ones to pay first. */
+  async admin_prizes(uid: string) {
+    await adminOnly(uid);
+    return await sql`
+      select c.id, c.place, c.prize, c.status, c.reject_reason, c.phone, c.verified_name, c.doc_last4, c.expired_override,
+        c.didit_status, c.claim_by, c.verified_at, c.paid_at, c.paid_note, c.created_at,
+        t.id as tournament_id, t.name as tournament, p.display_name as player
+      from prize_claims c join tournaments t on t.id = c.tournament_id join profiles p on p.id = c.user_id
+      order by case c.status when 'verified' then 0 when 'verifying' then 1 when 'pending' then 2 when 'rejected' then 3
+        when 'paid' then 4 else 5 end, c.created_at desc
+      limit 100`;
+  },
+
+  /** Admin: the prize was delivered (outside the app); a note such as the transfer reference. */
+  async admin_prize_paid(uid: string, { id, note }: { id: string; note?: string }) {
+    await adminOnly(uid);
+    const text = String(note ?? '').trim().slice(0, 200);
+    const [c] = await sql`
+      update prize_claims set status = 'paid', paid_at = now(), paid_note = ${text || null}
+      where id = ${id} and status = 'verified' returning id`;
+    if (!c) throw new HttpError(409, 'claim_not_verified');
+    return { ok: true };
+  },
+
+  /** Admin: is the Didit key in place? (The key itself never comes back.) */
+  async admin_kyc_status(uid: string) {
+    await adminOnly(uid);
+    return { configured: !!(await diditKey()) };
+  },
+
+  /** Admin: save the Didit API key (from Didit → the application → API keys). */
+  async admin_kyc_key(uid: string, { key }: { key: string }) {
+    await adminOnly(uid);
+    const k = String(key ?? '').trim();
+    if (k.length < 10 || k.length > 300 || /\s/.test(k)) throw new HttpError(400, 'bad_settings');
+    await sql`insert into app_secrets (key, value) values ('didit_api_key', ${k}) on conflict (key) do update set value = excluded.value`;
+    return { ok: true };
   },
 
   /**

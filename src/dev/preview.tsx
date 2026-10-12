@@ -33,6 +33,8 @@ import { MissionsSheet } from '../ui/Missions';
 import type { Missions, Mission } from '../lib/missions';
 import type { Push } from '../lib/push';
 import { HomeTab, SettingsSheet } from '../ui/MainScreen';
+import { PrizeBanner, PrizeClaimSheet } from '../ui/Prizes';
+import type { PrizeClaim } from '../lib/prizes';
 import { PushPromptSheet } from '../ui/PushPrompt';
 import { LookPicker } from '../ui/LookPicker';
 import { TileShape } from '../ui/Tile';
@@ -395,16 +397,52 @@ function Screen({ s }: { s: string }) {
     );
   }
   if (s === 'tournament-new') return <TournamentForm profile={profile} guest={false} onBack={noop} onCreated={noop} />;
+  if (s.startsWith('tournament-invite-prize')) {
+    // An official tournament with a real prize: the prize, its rules and the checkbox (…-guest: a guest can't sign up).
+    return (
+      <div className="screen tour-screen">
+        <TournamentInvite busy={false} onJoin={noop} guest={s.endsWith('guest')} peek={{
+          id: 't4', code: 'PREMI', name: 'Copa Colmado La Esquina', mode: '1v1', size: 16, buyIn: 0, phase: 'lobby', target: 100,
+          host: 'Capicúa', pot: 0, member: false, startsAt: new Date(Date.now() + 30 * 3_600_000).toISOString(), seeding: 'random',
+          turnSeconds: 25, visibility: 'public', official: true, prize: 0,
+          realPrize: 'RD$5,000 por transferencia', realPrizeSecond: 'Recarga de RD$500',
+          description: 'Patrocinado por Colmado La Esquina. Gratis para jugar.',
+          entries: [{ id: 'e1', names: ['Yokasta'], open: false }, { id: 'e2', names: ['Robert'], open: false }],
+        }} />
+      </div>
+    );
+  }
+  if (s.startsWith('prize-claim-') || s === 'home-prize') {
+    // The winner's claim: prize-claim-pending | -verifying | -verified | -rejected | -paid, and the banner on Inicio.
+    const status = (s === 'home-prize' ? 'pending' : s.slice('prize-claim-'.length)) as PrizeClaim['status'];
+    const claim: PrizeClaim = {
+      id: 'c1', tournament_id: 't4', tournament: 'Copa Colmado La Esquina', place: 1, prize: 'RD$5,000 por transferencia',
+      status, reject_reason: status === 'rejected' ? 'declined' : null, phone: status === 'pending' ? null : '8095551234',
+      didit_status: status === 'verifying' ? 'In Review' : null, verified_name: status === 'verified' || status === 'paid' ? 'Juan Pérez' : null,
+      claim_by: new Date(Date.now() + 29 * 86_400_000).toISOString(), paid_at: status === 'paid' ? new Date().toISOString() : null,
+    };
+    if (s === 'home-prize') {
+      return (
+        <div className="game-shell"><main className="game-body tab-home">
+          <HomeTab profile={profile} guest={false} online dailyReady activeRoom={null} onResume={noop} onDaily={noop} onAvatar={noop}
+            onMode={noop} chests={null} prizeBanner={<PrizeBanner claims={[claim]} onOpen={noop} />} />
+        </main></div>
+      );
+    }
+    return <PrizeClaimSheet claim={claim} onClose={noop} onChanged={noop} />;
+  }
   if (s === 'tournament-new-official') return <TournamentForm profile={profile} guest={false} official onBack={noop} onCreated={noop} />;
   if (s === 'tournament-open' || s.startsWith('home-featured')) {
     // Public tournaments: Mesas → Torneos abiertos, and the home screen's featured cards (home-featured, home-featured-2).
     const at = (h: number) => new Date(Date.now() + h * 3_600_000).toISOString();
-    const base = { mode: '1v1' as const, size: 8, buy_in: 0, prize: 0, pot: 0, seeding: 'random' as const, official: false, featured: false, description: null, member: false };
+    const base = { mode: '1v1' as const, size: 8, buy_in: 0, prize: 0, pot: 0, seeding: 'random' as const, official: false, featured: false, description: null, member: false, real_prize: null };
     const list: PublicTournament[] = [
       { ...base, id: 'o1', code: 'COPAC', name: 'Copa Capicúa de octubre', size: 16, buy_in: 500, prize: 10_000, pot: 13_000, starts_at: at(26),
         official: true, featured: true, host: 'Capicúa', people: 6, capacity: 16, seeding: 'xp' },
+      { ...base, id: 'o4', code: 'PREMI', name: 'Copa Colmado La Esquina', size: 16, starts_at: at(30), official: true,
+        featured: s === 'home-featured-2', host: 'Capicúa', people: 2, capacity: 16, real_prize: 'RD$5,000 por transferencia' },
       { ...base, id: 'o2', code: 'PAREJ', name: 'Parejas del viernes', mode: '2v2', size: 4, buy_in: 1000, pot: 5000, starts_at: at(2),
-        featured: s === 'home-featured-2', host: 'Yokasta', people: 5, capacity: 8 },
+        host: 'Yokasta', people: 5, capacity: 8 },
       { ...base, id: 'o3', code: 'BARRI', name: 'Torneo del barrio', starts_at: at(0.6), host: 'Robert', people: 8, capacity: 8 },
     ];
     if (s === 'tournament-open') {
@@ -460,11 +498,12 @@ function Screen({ s }: { s: string }) {
       ]),
     ];
     const tour: TournamentRow = {
-      id: 't1', code: 'KXQTB', name: 'Copa del barrio', host: 'me', mode: '1v1', size: 8, buy_in: 500, rules: publicRules('1v1'),
+      id: 't1', code: 'KXQTB', name: 'Copa del barrio', host: 'me', mode: '1v1', size: 8, buy_in: official ? 0 : 500, rules: publicRules('1v1'),
       turn_seconds: 25, phase, rounds: phase === 'lobby' ? null : 3, pot: 2500, champion: phase === 'finished' ? 'e0' : null,
       starts_at: scheduled || lobbyish ? new Date(Date.now() + (s === 'tournament-scheduled' || lobbyish ? 95 : 9) * 60_000).toISOString() : null, cancel_reason: null,
       seeding, partner_matching: 'random', visibility: official ? 'public' : 'private', official, featured: official, prize: official ? 10_000 : 0,
       description: official ? 'El torneo del mes: el campeón se lleva el trofeo de octubre.' : null,
+      real_prize: official ? 'RD$5,000 por transferencia' : null, real_prize_second: official ? 'Recarga de RD$500' : null,
     };
     const xp = { me: 1_240, y: 6_200, r: 380, k: 2_100, c: 90 } as Record<string, number>;
     const pairs: PairRow[] = s === 'tournament-pick' ? [{ entry_a: 'e1', entry_b: 'e2', set_by: 'player' }]

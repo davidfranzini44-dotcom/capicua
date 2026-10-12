@@ -103,6 +103,8 @@ export interface HomeProps {
   missions?: { done: number; total: number; claimable: number; onOpen: () => void };
   /** Tournaments an admin put on the home screen (nothing when there are none). */
   tournaments?: ReactNode;
+  /** A real prize waiting for this player (nothing when there's none). */
+  prizeBanner?: ReactNode;
 }
 
 export function HomeTab(p: HomeProps) {
@@ -144,6 +146,7 @@ export function HomeTab(p: HomeProps) {
         <button className="guest-strip" onClick={p.onLinkGoogle}>👤 {t.guestBanner} <b>{t.linkGoogle} →</b></button>
       )}
       {p.notice && <p className="home-notice">{p.notice}</p>}
+      {p.prizeBanner}
 
       <section className="stage">
         <HeroArt />

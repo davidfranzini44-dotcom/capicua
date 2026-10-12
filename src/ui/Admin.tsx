@@ -7,7 +7,7 @@ import { api, supabase } from '../lib/supabase';
 import { Avatar, useErrorText } from './common';
 import { SponsorsView } from './AdminSponsors';
 
-type Section = 'stats' | 'users' | 'fair' | 'sponsors' | 'tables' | 'tournaments' | 'ledger' | 'purchases';
+type Section = 'stats' | 'users' | 'fair' | 'sponsors' | 'tables' | 'tournaments' | 'prizes' | 'ledger' | 'purchases';
 
 interface Stats {
   players: number; guests: number; new_today: number; games_today: number; live_tables: number; in_queue: number;
@@ -24,6 +24,7 @@ interface TournamentAdminRow {
   starts_at: string | null; created_at: string; buy_in: number; host: string; entries: number;
   /** From a server with open tournaments (after 7ab6646). */
   visibility?: 'private' | 'public'; official?: boolean; featured?: boolean; prize?: number; announced_at?: string | null;
+  real_prize?: string | null;
 }
 interface LedgerRow { delta: number; reason: string; note: string | null; created_at: string; display_name?: string }
 interface PurchaseRow { pack: string; chips: number; amount_cents: number; status: string; created_at: string; display_name?: string; email?: string }
@@ -57,7 +58,7 @@ export function AdminScreen({ onExit, onTournament, onNewTournament }: {
   const [openUser, setOpenUser] = useState<string | null>(null);
   const tabs: [Section, string][] = [
     ['stats', t.admin.stats], ['users', t.admin.users], ['fair', t.admin.fair], ['sponsors', t.admin.sp.tab], ['tables', t.admin.tables],
-    ['tournaments', t.tour.title],
+    ['tournaments', t.tour.title], ['prizes', t.admin.prizes],
     ['ledger', t.admin.ledger], ['purchases', t.admin.purchases],
   ];
   return (
@@ -79,10 +80,98 @@ export function AdminScreen({ onExit, onTournament, onNewTournament }: {
           : section === 'sponsors' ? <SponsorsView />
           : section === 'tables' ? <TablesView />
           : section === 'tournaments' ? <TournamentsAdminView onOpen={onTournament} onCreate={onNewTournament} />
+          : section === 'prizes' ? <PrizesView onTournament={onTournament} />
           : section === 'ledger' ? <LedgerView />
           : <PurchasesView />}
       </main>
     </div>
+  );
+}
+
+interface PrizeClaimRow {
+  id: string; place: number; prize: string; status: string; reject_reason: string | null; phone: string | null;
+  verified_name: string | null; doc_last4: string | null; expired_override: boolean; didit_status: string | null;
+  claim_by: string; verified_at: string | null; paid_at: string | null; paid_note: string | null; created_at: string;
+  tournament_id: string; tournament: string; player: string;
+}
+
+/**
+ * Real prizes: the Didit key (so winners can verify), and every claim — verified ones to pay
+ * first, with the legal name, the last 4 digits of the ID and the WhatsApp to arrange delivery.
+ */
+function PrizesView({ onTournament }: { onTournament?: (id: string) => void }) {
+  const { t, lang } = useI18n();
+  const errText = useErrorText();
+  const kyc = useAdmin<{ configured: boolean }>('admin_kyc_status');
+  const { data, error, reload } = useAdmin<PrizeClaimRow[]>('admin_prizes');
+  const [key, setKey] = useState('');
+  const [busy, setBusy] = useState<string | null>(null);
+  const [note, setNote] = useState<string | null>(null);
+  const act = async (id: string, fn: () => Promise<unknown>, done?: string) => {
+    setBusy(id);
+    setNote(null);
+    try {
+      await fn();
+      if (done) setNote(done);
+      reload();
+      kyc.reload();
+    } catch (e) {
+      setNote(errText(e));
+    } finally {
+      setBusy(null);
+    }
+  };
+  const saveKey = () => act('key', async () => { await api('admin_kyc_key', { key }); setKey(''); }, t.admin.kycSaved);
+  const paid = (r: PrizeClaimRow) => {
+    const ref = prompt(t.admin.claimPaidNote);
+    if (ref === null) return;
+    void act(r.id, () => api('admin_prize_paid', { id: r.id, note: ref }));
+  };
+  const day = (iso: string) => new Date(iso).toLocaleDateString(lang === 'es' ? 'es-DO' : 'en-US', { day: 'numeric', month: 'short' });
+  if (error) return <p className="error">{error}</p>;
+  return (
+    <>
+      <section className={`admin-card kyc-card ${kyc.data?.configured ? 'ok' : 'missing'}`}>
+        <div>
+          <b>🪪 {t.admin.kycTitle}</b>
+          <small>{kyc.data?.configured ? t.admin.kycOn : t.admin.kycOff} {t.admin.kycHint}</small>
+          <div className="kyc-key">
+            <input className="text-input" type="password" autoComplete="off" placeholder={t.admin.kycPh} value={key} onChange={(e) => setKey(e.target.value)} />
+            <button className="btn primary" disabled={busy === 'key' || key.trim().length < 10} onClick={saveKey}>{t.admin.kycSave}</button>
+          </div>
+        </div>
+      </section>
+      <button className="btn ghost" onClick={reload}>↻ {t.refresh}</button>
+      {note && <p className="note-ok">{note}</p>}
+      {data?.length === 0 && <p className="fine">{t.admin.prizesNone}</p>}
+      {data?.map((r) => (
+        <div key={r.id} className={`admin-card prize-claim-row ${r.status}`}>
+          <div>
+            <b>{r.place === 1 ? '🥇' : '🥈'} {r.prize}</b>
+            <small>
+              <button className="link-btn inline" onClick={() => onTournament?.(r.tournament_id)}>{r.tournament}</button>
+              {' · '}{r.player} · <em className={`claim-chip ${r.status}`}>{t.admin.claimStatus[r.status] ?? r.status}</em>
+              {r.reject_reason && ` · ${t.prize.rejected[r.reject_reason] ?? r.reject_reason}`}
+            </small>
+            {r.verified_name && (
+              <small>✓ {r.verified_name}{r.doc_last4 ? ` · ${t.admin.claimDoc.replace('{n}', r.doc_last4)}` : ''}{r.expired_override ? ` · ${t.admin.expiredOk}` : ''}</small>
+            )}
+            <small>
+              {r.phone && <a href={`https://wa.me/${r.phone.length === 10 ? `1${r.phone}` : r.phone}`} target="_blank" rel="noreferrer">WhatsApp {r.phone}</a>}
+              {r.phone && ' · '}
+              {r.status === 'paid' && r.paid_at ? `✓ ${day(r.paid_at)}${r.paid_note ? ` · ${r.paid_note}` : ''}` : t.admin.claimDeadline.replace('{date}', day(r.claim_by))}
+              {r.didit_status && r.status === 'verifying' ? ` · Didit: ${r.didit_status}` : ''}
+            </small>
+          </div>
+          <div className="tour-admin-btns">
+            {r.status === 'verifying' && (
+              <button className="btn ghost" disabled={busy === r.id} onClick={() => act(r.id, () => api('prize_claim_check', { id: r.id }))}>{t.admin.claimCheck}</button>
+            )}
+            {r.status === 'verified' && <button className="btn primary" disabled={busy === r.id} onClick={() => paid(r)}>{t.admin.claimPaid}</button>}
+          </div>
+        </div>
+      ))}
+    </>
   );
 }
 
@@ -392,6 +481,7 @@ function TournamentsAdminView({ onOpen, onCreate }: { onOpen?: (id: string) => v
               <b>{r.name}</b> · {r.code} · {r.mode} · <em>{t.tour.phase[r.phase as 'lobby'] ?? r.phase}</em>
               <small>
                 {r.official ? t.tour.officialBadge : t.tour.vis[r.visibility ?? 'private']}
+                {r.real_prize && ` · ${t.admin.realPrizeChip}`}
                 {r.featured && ` · ${t.tour.featuredChip}`}
                 {' · '}{t.tour.seedChip[r.seeding] ?? r.seeding} · {r.entries}/{r.size} · {r.buy_in ? `🪙 ${r.buy_in.toLocaleString()}` : t.free}
                 {r.prize ? ` · 🏅 ${r.prize.toLocaleString()}` : ''}

@@ -1302,6 +1302,56 @@ button:disabled { cursor: default; }
 .push-steps.plain li::before { content: '🔔'; flex: none; }
 .push-prompt-done { margin: 6px 0 10px; font-size: 1.15rem; font-weight: 700; }
 
+/* Real prizes (official tournaments): the prize card, its rules, the winner's banner and claim */
+.real-prize {
+  display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-radius: 16px;
+  background: linear-gradient(110deg, rgba(76,217,100,.18), rgba(245,197,66,.14)); border: 1px solid rgba(76,217,100,.5);
+}
+.rp-icon {
+  flex: none; width: 52px; height: 52px; border-radius: 50%; display: grid; place-items: center; color: #fff;
+  background: radial-gradient(circle at 35% 30%, #7dea8f, #1f9d3a); border: 2px solid #fff; box-shadow: 0 3px 0 #13652a;
+}
+.rp-body { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.rp-body small { color: #9ff0b0; font-size: .7rem; font-weight: 800; text-transform: uppercase; letter-spacing: .08em; }
+.rp-body b { font-size: 1.05rem; overflow-wrap: anywhere; }
+.rp-body span { font-size: .9rem; overflow-wrap: anywhere; }
+.rp-body em { font-style: normal; color: var(--muted); font-size: .78rem; }
+.prize-rules ul { margin: 4px 0 6px; padding-left: 18px; display: flex; flex-direction: column; gap: 4px; font-size: .86rem; line-height: 1.35; }
+.prize-banner {
+  margin: 0 12px 6px; position: relative; z-index: 3; display: flex; align-items: center; gap: 8px; text-align: left;
+  border: 2px solid #fff; border-radius: 12px; padding: 7px 10px; color: #fff; font-size: .82rem;
+  background: linear-gradient(100deg, #2fbf55, #178a37); box-shadow: 0 3px 0 #0f5f26;
+}
+.tour-screen .prize-banner { margin: 0 0 4px; }
+.prize-banner span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.prize-banner em { font-style: normal; font-weight: 800; white-space: nowrap; }
+.prize-banner.verified { background: linear-gradient(100deg, #3b7bd6, #2456a8); box-shadow: 0 3px 0 #173a75; }
+.prize-sheet { text-align: center; }
+.ps-icon {
+  width: 72px; height: 72px; border-radius: 50%; display: grid; place-items: center; margin-top: 4px; color: #fff;
+  background: radial-gradient(circle at 35% 30%, #7dea8f, #1f9d3a); border: 3px solid #fff; box-shadow: 0 5px 0 #13652a;
+}
+.prize-sheet h2 { margin: 0; font-size: 1.4rem; }
+.ps-prize { margin: 0; font-size: 1.2rem; font-weight: 800; color: #9ff0b0; overflow-wrap: anywhere; }
+.ps-done { margin: 4px 0; padding: 10px 12px; border-radius: 12px; background: rgba(61,220,132,.12); color: #c9f7d6; line-height: 1.4; }
+.ps-steps { margin: 4px 0; padding-left: 20px; width: 100%; display: flex; flex-direction: column; gap: 10px; text-align: left; font-size: .9rem; }
+.ps-steps li span { display: block; margin-bottom: 4px; }
+.em-prize.real { background: linear-gradient(#2fbf55, #178a37); }
+.kyc-card { flex-direction: column; align-items: stretch; }
+.kyc-card.missing { box-shadow: inset 3px 0 0 var(--them); }
+.kyc-card.ok { box-shadow: inset 3px 0 0 #3ddc84; }
+.kyc-key { display: flex; gap: 8px; margin-top: 8px; }
+.kyc-key .text-input { flex: 1; min-width: 0; }
+.prize-claim-row { flex-wrap: wrap; }
+.prize-claim-row > div:first-child { flex: 1 1 240px; min-width: 0; }
+.prize-claim-row.verified { box-shadow: inset 3px 0 0 #3ddc84; }
+.claim-chip { font-style: normal; font-weight: 700; }
+.claim-chip.verified { color: #3ddc84; }
+.claim-chip.verifying { color: #8fd0ff; }
+.claim-chip.rejected, .claim-chip.expired { color: var(--them); }
+.claim-chip.paid { color: var(--us); }
+.link-btn.inline { margin: 0; padding: 0; font-size: inherit; }
+
 /* Profile pictures (Avatar): fill whatever circle or card they're in. */
 .avatar-img { width: 100%; height: 100%; object-fit: cover; border-radius: inherit; display: block; }
 .avatar > .avatar-img { border-radius: 50%; }

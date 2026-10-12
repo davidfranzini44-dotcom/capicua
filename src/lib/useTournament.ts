@@ -33,6 +33,9 @@ export interface TournamentRow {
   /** The house's part of the pot (official tournaments). */
   prize: number;
   description: string | null;
+  /** A real prize for the champion and the runner-up (official, free entry). */
+  real_prize: string | null;
+  real_prize_second: string | null;
 }
 
 /** A first-round match fixed before the draw: a players' pick, or an admin's. */
@@ -82,9 +85,12 @@ export interface TournamentPeek {
   official?: boolean;
   prize?: number;
   description?: string | null;
+  /** A real prize (official, free entry): claimed by the winners with an ID check. */
+  realPrize?: string | null;
+  realPrizeSecond?: string | null;
 }
 
-const T_COLS = 'id, code, name, host, mode, size, buy_in, rules, turn_seconds, phase, rounds, pot, champion, starts_at, cancel_reason, seeding, partner_matching, visibility, official, featured, prize, description';
+const T_COLS = 'id, code, name, host, mode, size, buy_in, rules, turn_seconds, phase, rounds, pot, champion, starts_at, cancel_reason, seeding, partner_matching, visibility, official, featured, prize, description, real_prize, real_prize_second';
 
 /**
  * Live view of one tournament for its members: settings, sign-ups, the
@@ -184,6 +190,8 @@ export interface PublicTournament {
   /** "Capicúa" for official ones. */
   host: string;
   description: string | null;
+  /** A real prize for the champion (official, free entry). */
+  real_prize: string | null;
   people: number;
   capacity: number;
   /** I'm signed up (or organize it). */
