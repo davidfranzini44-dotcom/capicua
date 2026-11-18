@@ -21,6 +21,7 @@ const SAMPLE_BANK: Record<Sfx, string[]> = {
   draw: ['draw-1', 'draw-2', 'draw-3'],
   paseCorrido: ['paseCorrido'], capicua: ['capicua'],
   win: ['win'], second: ['second'], lose: ['lose'],
+  slam: ['slam-1', 'slam-2'], slamBig: ['slamBig'],
 };
 const clips = new Map<string, AudioBuffer>();
 const previous = new Map<Sfx, number>();
@@ -168,6 +169,18 @@ const SOUNDS: Record<Sfx, (c: BaseAudioContext, t: number) => void> = {
   second: (c, t) => {
     [523, 659, 784].forEach((f, i) => tone(c, { t0: t + i * 0.11, freq: f, dur: 0.18, peak: 0.16 }));
   },
+  // The winning ficha slammed down: a deep thump, a crack, and the other fichas clattering.
+  slam: (c, t) => {
+    tone(c, { t0: t, freq: 110, to: 48, dur: 0.22, peak: 0.95, type: 'sine', attack: 0.002 });
+    hiss(c, { t0: t, dur: 0.08, peak: 0.9, filter: 'bandpass', freq: 2200, q: 0.9 });
+    for (let i = 0; i < 7; i++) hiss(c, { t0: t + 0.08 + Math.random() * 0.45, dur: 0.03, peak: 0.25, filter: 'bandpass', freq: 2400 + Math.random() * 1200, q: 1.4 });
+  },
+  // …with a capicúa: harder, and the whole table rattles for longer.
+  slamBig: (c, t) => {
+    tone(c, { t0: t, freq: 95, to: 38, dur: 0.35, peak: 1, type: 'sine', attack: 0.002 });
+    hiss(c, { t0: t, dur: 0.12, peak: 1, filter: 'bandpass', freq: 1800, q: 0.8 });
+    for (let i = 0; i < 18; i++) hiss(c, { t0: t + 0.07 + Math.random() * 1, dur: 0.03, peak: 0.22, filter: 'bandpass', freq: 2200 + Math.random() * 1600, q: 1.4 });
+  },
   // Lost the game: the sad trombone, "wah wah wah waaah".
   lose: (c, t) => {
     [392, 370, 349].forEach((f, i) => tone(c, { t0: t + i * 0.36, freq: f, dur: 0.3, peak: 0.24, type: 'sawtooth', attack: 0.03 }));
@@ -175,22 +188,29 @@ const SOUNDS: Record<Sfx, (c: BaseAudioContext, t: number) => void> = {
   },
 };
 
-/** Play a sound now (or after `delay` ms). Silent when turned off, hidden, or unsupported. */
-export function playSfx(name: Sfx, delay = 0) {
+/** Play a sound now (or after `delay` ms), at `volume` (1 = as recorded). Silent when turned off, hidden, or unsupported. */
+export function playSfx(name: Sfx, delay = 0, volume = 1) {
   if (import.meta.env.DEV) ((window as unknown as { __sfxLog?: string[] }).__sfxLog ??= []).push(name);
   if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
   const c = audio();
   if (!c || !master) return;
   try {
     const t = c.currentTime + 0.01 + delay / 1000;
+    let dest: AudioNode = master;
+    if (volume !== 1) {
+      const g = c.createGain();
+      g.gain.value = Math.max(0, volume);
+      g.connect(master);
+      dest = g;
+    }
     const clip = chooseClip(name);
     if (clip) {
       const source = c.createBufferSource();
       source.buffer = clip;
-      source.connect(master);
+      source.connect(dest);
       source.start(t);
     } else {
-      scheduleSfx(name, c, master, t);
+      scheduleSfx(name, c, dest, t);
     }
   } catch { /* an old browser missing a Web Audio feature: stay quiet */ }
 }

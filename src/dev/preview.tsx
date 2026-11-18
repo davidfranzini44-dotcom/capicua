@@ -2,7 +2,7 @@
 // Renders the online screens with sample data so layouts can be checked without a backend.
 import { StrictMode, useEffect, useMemo, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { applyMove, forcedMove, fullSet, legalMoves, newGame, nextHand, type GameEvent, type Rules, type Seat } from '../../supabase/functions/_shared/domino.ts';
+import { applyMove, forcedMove, fullSet, legalMoves, newGame, nextHand, type GameEvent, type Move, type Rules, type Seat } from '../../supabase/functions/_shared/domino.ts';
 import { chooseMove } from '../../supabase/functions/_shared/bot.ts';
 import { customRules, publicRules, publicState } from '../../supabase/functions/_shared/table.ts';
 import { LangContext, strings, type Lang } from '../i18n';
@@ -205,6 +205,41 @@ function FxDemo({ end }: { end: 'win' | 'lose' | null }) {
     <TableView view={view} myHand={base.hands[0]} mySeat={0} names={['', 'Yokasta', 'Robert', 'Kirsy']}
       onPlay={() => {}} onNextHand={() => {}} onExit={() => {}} chat={{}} onChat={() => {}}
       endActions={<button className="btn primary">Otra partida</button>} />
+  );
+}
+
+/**
+ * A real hand played by bots until my last ficha wins it (on a capicúa if asked), with plenty on the
+ * board. Hold the ficha and let go to slam it; `auto` slams it by itself after a beat, full strength.
+ */
+function SlamDemo({ capicua, auto }: { capicua: boolean; auto: boolean }) {
+  const start = useMemo(() => {
+    for (let i = 0; i < 6000; i++) {
+      let g = newGame(Math.random, publicRules('2v2'));
+      for (let k = 0; k < 200 && !g.handResult; k++) {
+        if (g.turn === 0 && g.hands[0].length === 1) {
+          const win = legalMoves(g, 0).find((m) => m.type === 'play');
+          const r = win && applyMove(g, win);
+          if (r?.handResult && r.handResult.capicua === capicua && g.line.length >= 12) return g;
+          break;
+        }
+        g = applyMove(g, forcedMove(g, g.turn) ?? chooseMove(g, g.turn));
+      }
+    }
+    throw new Error('no deal found');
+  }, [capicua]);
+  const [g, setG] = useState(start);
+  useEffect(() => {
+    if (!auto) return;
+    const id = setTimeout(() => {
+      const win = legalMoves(start, 0).find((m): m is Extract<Move, { type: 'play' }> => m.type === 'play')!;
+      setG(applyMove(start, { ...win, slam: 1 }));
+    }, 900);
+    return () => clearTimeout(id);
+  }, [auto, start]);
+  return (
+    <TableView view={publicState(g)} myHand={g.hands[0]} mySeat={0} names={['', 'Yokasta', 'Robert', 'Kirsy']}
+      onPlay={(m) => setG((x) => applyMove(x, m))} onNextHand={() => setG(start)} onExit={() => {}} chat={{}} onChat={() => {}} endActions={null} />
   );
 }
 
@@ -1002,6 +1037,8 @@ function Screen({ s }: { s: string }) {
   }
   if (s === 'fx' || s === 'fx-win' || s === 'fx-lose') return <FxDemo end={s === 'fx' ? null : s === 'fx-win' ? 'win' : 'lose'} />;
   if (s === 'fx-salida') return <SalidaDemo />;
+  // The winning slam: slam | slam-capicua (hold my last ficha, let go) · slam-auto | slam-auto-capicua (by itself, full).
+  if (s.startsWith('slam')) return <SlamDemo capicua={s.endsWith('capicua')} auto={s.includes('auto')} />;
   if (s === 'report') {
     const who = { id: 'u-Robert', display_name: 'Robert', xp: 1_100, games: 88, wins: 41, capicuas: 12, pollonas: 1, biggest_pot: 3_000, tournaments_won: 0, avatar_url: null };
     return (

@@ -45,6 +45,16 @@ describe('2v2 (classic)', () => {
     expect(r.tally.capicuas).toEqual([1, 0]);
   });
 
+  it('the winning ficha keeps how hard it was slammed (clamped to 0–1); other plays never do', () => {
+    const s = stateWith([[[3, 5]], [[0, 0]], [[1, 1]], [[2, 2]]], [[3, 4], [4, 5]], 0);
+    const won = applyMove(s, { type: 'play', tile: [3, 5], side: 'L', slam: 0.876 });
+    expect(won.events.at(-1)).toMatchObject({ kind: 'play', seat: 0, slam: 0.88 });
+    expect(applyMove(s, { type: 'play', tile: [3, 5], side: 'L', slam: 7 }).events.at(-1)).toMatchObject({ slam: 1 });
+    expect(applyMove(s, { type: 'play', tile: [3, 5], side: 'L', slam: 'fuerte' as never }).events.at(-1)).not.toHaveProperty('slam');
+    const mid = stateWith([[[3, 5], [6, 6]], [[0, 0]], [[1, 1]], [[2, 2]]], [[3, 4], [4, 5]], 0);
+    expect(applyMove(mid, { type: 'play', tile: [3, 5], side: 'L', slam: 1 }).events.at(-1)).not.toHaveProperty('slam');
+  });
+
   it('counts every tile left on the table as the winners\' points', () => {
     const s = stateWith([[[5, 6]], [[6, 6]], [[4, 4]], [[1, 2]]], [[5, 3]], 0);
     const r = applyMove(s, { type: 'play', tile: [5, 6], side: 'L' });

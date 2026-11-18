@@ -159,4 +159,22 @@ const lose = clip(0.92);
 });
 save('lose', lose);
 
-console.log(`Wrote 15 sound clips to ${output}`);
+// Slamming the winning ficha: the table's deep thump, the ficha's crack, then the other fichas
+// jumping and clattering back down. Capicúa: a harder hit and a much longer clatter.
+for (let i = 0; i < 2; i++) {
+  const slam = clip(0.95);
+  knock(slam, 0.004, 1.6, i * 5 - 6);
+  impact(slam, 0.006, 1.25, i / 4);
+  impact(slam, 0.013, 0.5, 0.8);
+  for (let k = 0; k < 9; k++) impact(slam, 0.09 + random() * 0.5, 0.12 + random() * 0.22, random());
+  save(`slam-${i + 1}`, slam);
+}
+const slamBig = clip(1.6);
+knock(slamBig, 0.004, 2.1, -10);
+knock(slamBig, 0.03, 1.1, 6);
+impact(slamBig, 0.006, 1.45, 0.2);
+for (let k = 0; k < 24; k++) impact(slamBig, 0.08 + random() * 1.05, 0.1 + random() * 0.28, random());
+for (let k = 0; k < 4; k++) scrape(slamBig, 0.15 + random() * 0.7, 0.12, 0.45);
+save('slamBig', slamBig);
+
+console.log(`Wrote 18 sound clips to ${output}`);

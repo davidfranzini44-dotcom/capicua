@@ -28,7 +28,8 @@ export interface Placed {
 
 export type Move =
   /** `lock` = Candado: after this play, that end of the board is closed for the next player. */
-  | { type: 'play'; tile: Tile; side: Side; lock?: Side; callPass?: boolean }
+  /** `slam` (0–1): how hard the player slammed their last ficha down; kept only on the play that wins the hand. */
+  | { type: 'play'; tile: Tile; side: Side; lock?: Side; callPass?: boolean; slam?: number }
   | { type: 'pass' }
   | { type: 'draw' }
   /** Give one of my fichas for a random one of an opponent's. My turn goes on. */
@@ -39,7 +40,8 @@ export type Move =
   | { type: 'comodin'; tile: Tile; side: Side; half: 0 | 1 };
 
 export type GameEvent =
-  | { kind: 'play'; seat: Seat; tile: Tile; side: Side }
+  /** `slam`: the hand's winning ficha slammed down this hard (0–1); missing = no say (a bot, autoplay, the clock). */
+  | { kind: 'play'; seat: Seat; tile: Tile; side: Side; slam?: number }
   | { kind: 'pass'; seat: Seat }
   | { kind: 'draw'; seat: Seat }
   | { kind: 'paseCorrido'; seat: Seat; points: number }
@@ -410,6 +412,11 @@ function endTurn(s: GameState, seat: Seat, passed = false) {
   s.turn = nextSeat(s, seat);
 }
 
+/** A slam strength the client sent: a number from 0 to 1 (two decimals), or nothing. */
+export function cleanSlam(v: unknown): number | undefined {
+  return typeof v === 'number' && Number.isFinite(v) ? Math.round(Math.min(1, Math.max(0, v)) * 100) / 100 : undefined;
+}
+
 export function applyMove(prev: GameState, move: Move, rng: Rng = Math.random): GameState {
   if (prev.handResult) throw new Error('Hand is over');
   const seat = prev.turn;
@@ -492,7 +499,12 @@ export function applyMove(prev: GameState, move: Move, rng: Rng = Math.random): 
 
   lay(s, seat, tile, side);
 
-  if (s.hands[seat].length === 0) return finishHand(s, 'domino', seat, capicua);
+  if (s.hands[seat].length === 0) {
+    // The winning ficha: everyone at the table sees how hard it was slammed down.
+    const slam = cleanSlam((move as Extract<Move, { type: 'play' }>).slam);
+    if (slam !== undefined) (s.events[s.events.length - 1] as Extract<GameEvent, { kind: 'play' }>).slam = slam;
+    return finishHand(s, 'domino', seat, capicua);
+  }
   // Arcade hands only block after four passes in a row: a power may still open the game up.
   if (!s.arcade && isBlocked(s)) return finishTranque(s);
   endTurn(s, seat);

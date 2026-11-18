@@ -5,7 +5,19 @@
 import { sideOf, standings, type GameEvent, type Seat } from '../../supabase/functions/_shared/domino.ts';
 import type { PublicState } from '../../supabase/functions/_shared/table.ts';
 
-export type Sfx = 'tile' | 'knock' | 'draw' | 'capicua' | 'paseCorrido' | 'win' | 'second' | 'lose';
+export type Sfx = 'tile' | 'knock' | 'draw' | 'capicua' | 'paseCorrido' | 'win' | 'second' | 'lose' | 'slam' | 'slamBig';
+
+/** The hand's winning ficha slammed onto the table: how hard (0–1), and a capicúa sends everything flying. */
+export interface Slam {
+  seat: Seat;
+  strength: number;
+  capicua: boolean;
+  /** Unique per hand, so the same slam never plays twice. */
+  key: string;
+}
+
+/** How hard a winning ficha lands when its player had no say (a bot, autoplay, the turn clock). */
+export const DEFAULT_SLAM = 0.55;
 
 /** Extra points worth celebrating on screen. */
 export interface Bonus {
@@ -48,10 +60,20 @@ export interface TableFx {
   callResults: Extract<GameEvent, { kind: 'callPassResult' }>[];
   /** The game just ended: how it sounds for the player at the bottom seat. */
   ending: 'win' | 'second' | 'lose' | null;
+  /** The hand was just won by a domino: the winning ficha is slammed down. */
+  slam: Slam | null;
+}
+
+/** The hand was won by a domino: who slammed the winning ficha down, and how hard (a capicúa: all the way). */
+export function slamOf(view: PublicState): Omit<Slam, 'key'> | null {
+  const r = view.handResult;
+  if (!r || r.kind !== 'domino') return null;
+  const won = [...view.events].reverse().find((e): e is Extract<GameEvent, { kind: 'play' }> => e.kind === 'play' && e.seat === r.winnerSeat);
+  return { seat: r.winnerSeat, strength: r.capicua ? 1 : won?.slam ?? DEFAULT_SLAM, capicua: r.capicua };
 }
 
 export function tableFx(prev: FxSnapshot | null, view: PublicState, mySeat: Seat): TableFx {
-  const none: TableFx = { moves: [], fanfare: null, bonus: null, ending: null, powerEvent: null, earned: [], callResults: [] };
+  const none: TableFx = { moves: [], fanfare: null, bonus: null, ending: null, powerEvent: null, earned: [], callResults: [], slam: null };
   if (!prev) return none; // first look at this table: nothing "just happened"
   const sameHand = prev.handNo === view.handNo;
   if (sameHand && view.events.length < prev.events) return none; // an older state arrived late
@@ -78,6 +100,17 @@ export function tableFx(prev: FxSnapshot | null, view: PublicState, mySeat: Seat
     fanfare = 'capicua';
     bonus = { kind: 'capicua', seat: r.winnerSeat, points: r.bonus, key: `cap:${view.handNo}` };
   }
+  let slam: Slam | null = null;
+  const slammed = handJustEnded ? slamOf(view) : null;
+  if (slammed && r) {
+    slam = { ...slammed, key: `slam:${view.handNo}` };
+    // The winning ficha thuds onto the table instead of clicking.
+    for (let i = moves.length - 1; i >= 0; i--) {
+      if (moves[i].sound !== 'tile' || moves[i].seat !== r.winnerSeat) continue;
+      moves[i] = { ...moves[i], sound: r.capicua ? 'slamBig' : 'slam' };
+      break;
+    }
+  }
 
   let ending: TableFx['ending'] = null;
   if (view.winner !== null && prev.winner === null) {
@@ -87,5 +120,5 @@ export function tableFx(prev: FxSnapshot | null, view: PublicState, mySeat: Seat
     else if (mode === 'ffa' && standings(view.scores)[1]?.side === mySide) ending = 'second';
     else ending = 'lose';
   }
-  return { moves, fanfare, bonus, ending, powerEvent, earned, callResults };
+  return { moves, fanfare, bonus, ending, powerEvent, earned, callResults, slam };
 }

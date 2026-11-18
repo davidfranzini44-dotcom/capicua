@@ -1,11 +1,12 @@
-import { useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import type { Placed, Seat, Tile } from '../../supabase/functions/_shared/domino.ts';
 import { useI18n } from '../i18n';
 import { bestLimit, layoutBoard } from './boardLayout';
 import type { OwnerRole } from './owners';
 import { TileShape } from './Tile';
+import { scatter, SLAM_IMPACT_MS } from '../lib/slam';
 
-export function Board({ line, origin, newestKey, targets, selected, onPickSide, ownerOf, nameOf, lockedSide, ghostKeys }: {
+export function Board({ line, origin, newestKey, targets, selected, onPickSide, ownerOf, nameOf, lockedSide, ghostKeys, finish }: {
   line: Placed[];
   origin: number;
   newestKey: string | null;
@@ -20,6 +21,11 @@ export function Board({ line, origin, newestKey, targets, selected, onPickSide, 
   lockedSide?: 'L' | 'R' | null;
   /** Tiles shown as a preview of a power that hasn't been confirmed yet. */
   ghostKeys?: string[];
+  /**
+   * The hand was won by a domino: the newest ficha is slammed down this hard (0–1) and knocks the
+   * rest around — all of them flying with a capicúa. Only when that ficha arrives while watching.
+   */
+  finish?: { strength: number; capicua: boolean } | null;
 }) {
   const { lang } = useI18n();
   const box = useRef<HTMLDivElement>(null);
@@ -40,18 +46,47 @@ export function Board({ line, origin, newestKey, targets, selected, onPickSide, 
   // Only tiles that arrive after this board mounted land with motion. Existing
   // tiles on reload and unconfirmed Arcade ghosts stay still.
   const seen = useRef<Set<string> | null>(null);
+  /** Where the winning ficha hit, for the shockwave (board units). */
+  const [impact, setImpact] = useState<{ x: number; y: number; strength: number; capicua: boolean } | null>(null);
   useLayoutEffect(() => {
     const visible = new Set(layout.tiles.filter((tile) => !ghostKeys?.includes(tile.key)).map((tile) => tile.key));
     if (seen.current && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-      for (const key of visible) {
-        if (seen.current.has(key)) continue;
-        const tile = Array.from(box.current?.querySelectorAll<SVGGElement>('[data-tile-key]') ?? [])
-          .find((element) => element.dataset.tileKey === key);
-        tile?.classList.add('arriving');
+      const element = (key: string) => Array.from(box.current?.querySelectorAll<SVGGElement>('[data-tile-key]') ?? [])
+        .find((el) => el.dataset.tileKey === key);
+      const fresh = [...visible].filter((key) => !seen.current!.has(key));
+      // The hand's winning ficha, seen arriving: it's slammed down instead of just landing.
+      const slamKey = finish && newestKey && fresh.includes(newestKey) ? newestKey : null;
+      for (const key of fresh) element(key)?.classList.add(key === slamKey ? 'slammer' : 'arriving');
+      if (slamKey && finish) {
+        const big = finish.capicua;
+        for (const [key, k] of scatter(layout.tiles.filter((t) => visible.has(t.key)), slamKey, finish.strength, big)) {
+          const el = element(key);
+          if (!el) continue;
+          el.style.setProperty('--dx', `${k.dx}px`);
+          el.style.setProperty('--dy', `${k.dy}px`);
+          el.style.setProperty('--rot', `${k.rot}deg`);
+          el.style.setProperty('--hop', `${k.hop}px`);
+          el.style.setProperty('--delay', `${k.delay + SLAM_IMPACT_MS}ms`);
+          el.classList.add('knocked');
+          if (big) el.classList.add('flying');
+        }
+        const hit = layout.tiles.find((t) => t.key === slamKey)!;
+        setImpact({ x: hit.x + (hit.vertical ? 0.5 : 1), y: hit.y + (hit.vertical ? 1 : 0.5), strength: finish.strength, capicua: big });
+        // The whole table jumps, and phones feel the hit.
+        const felt = box.current?.closest<HTMLElement>('.felt');
+        if (felt) {
+          felt.style.setProperty('--shake', `${big ? 12 : 3 + 7 * finish.strength}px`);
+          felt.classList.add('slam-shake');
+          if (big) felt.classList.add('big');
+          setTimeout(() => felt.classList.remove('slam-shake', 'big'), SLAM_IMPACT_MS + (big ? 900 : 600));
+        }
+        setTimeout(() => {
+          if (document.visibilityState === 'visible') navigator.vibrate?.(big ? [70, 40, 160] : [Math.round(25 + 55 * finish.strength)]);
+        }, SLAM_IMPACT_MS);
       }
     }
     seen.current = visible;
-  }, [layout.tiles, ghostKeys]);
+  }, [layout.tiles, ghostKeys, finish, newestKey]);
   const [vx, vy, vw, vh] = layout.viewBox;
   const scale = Math.min(size.width / vw, size.height / vh);
   const offsetX = (size.width - vw * scale) / 2;
@@ -72,6 +107,10 @@ export function Board({ line, origin, newestKey, targets, selected, onPickSide, 
             wildNote={t.wild ? `${lang === 'es' ? 'Comodín' : 'Wildcard'}: ${t.phys.join('-')} → ${t.first}-${t.second}` : undefined} />
         ))}
       </svg>
+      {impact && (
+        <span className={`slam-impact ${impact.capicua ? 'big' : ''}`} aria-hidden
+          style={{ left: offsetX + (impact.x - vx) * scale, top: offsetY + (impact.y - vy) * scale, '--power': impact.strength } as CSSProperties} />
+      )}
       {empty && <div className="opening-move">
         {selected && targets.length > 0
           ? <button onClick={() => onPickSide(targets[0])}>{lang === 'es' ? 'Colocar' : 'Play'} {selected.join('–')}</button>

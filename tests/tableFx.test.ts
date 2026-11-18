@@ -24,7 +24,7 @@ const result = (over: Partial<HandResult> = {}): HandResult => ({
 describe('table sounds and bonus pop-ups', () => {
   it('stays quiet the first time a table is shown (a reload replays nothing)', () => {
     const v = view({ events: [play(0), play(1)], handResult: result({ capicua: true, bonus: 25 }) });
-    expect(tableFx(null, v, 0)).toEqual({ moves: [], fanfare: null, bonus: null, ending: null, powerEvent: null, earned: [], callResults: [] });
+    expect(tableFx(null, v, 0)).toEqual({ moves: [], fanfare: null, bonus: null, ending: null, powerEvent: null, earned: [], callResults: [], slam: null });
   });
 
   it('clacks for a tile, knocks for a pass, slides for a draw', () => {
@@ -91,6 +91,31 @@ describe('table sounds and bonus pop-ups', () => {
     const over = view({ mode: 'ffa', winner: 2, scores: [60, 20, 101, 10], handResult: result({ winnerSeat: 2, side: 2 }) });
     expect(tableFx(snapshotOf(before), over, 0).ending).toBe('second');
     expect(tableFx(snapshotOf(before), over, 1).ending).toBe('lose');
+  });
+
+  it('the winning ficha is slammed: as hard as its player did, a thud instead of a click', () => {
+    const before = view({ events: [play(0)] });
+    const won = view({ events: [play(0), { kind: 'play', seat: 1, tile: [2, 3], side: 'L', slam: 0.9 }], handResult: result({ winnerSeat: 1, side: 1 }) });
+    const fx = tableFx(snapshotOf(before), won, 0);
+    expect(fx.slam).toEqual({ seat: 1, strength: 0.9, capicua: false, key: 'slam:1' });
+    expect(fx.moves).toEqual([{ sound: 'slam', seat: 1 }]);
+    expect(tableFx(snapshotOf(won), won, 0).slam).toBeNull();
+  });
+
+  it('a slam nobody chose lands at the default strength; a capicúa always at full, with the big rattle', () => {
+    const before = view({ events: [play(0)] });
+    const bot = view({ events: [play(0), play(1)], handResult: result({ winnerSeat: 1, side: 1 }) });
+    expect(tableFx(snapshotOf(before), bot, 0).slam?.strength).toBe(0.55);
+    const cap = view({ events: [play(0), { ...play(1), slam: 0.2 } as GameEvent], handResult: result({ winnerSeat: 1, side: 1, capicua: true, bonus: 25 }) });
+    const fx = tableFx(snapshotOf(before), cap, 0);
+    expect(fx.slam).toMatchObject({ strength: 1, capicua: true });
+    expect(fx.moves).toEqual([{ sound: 'slamBig', seat: 1 }]);
+  });
+
+  it('a tranque is not slammed', () => {
+    const before = view({ events: [play(0)] });
+    const blocked = view({ events: [play(0), play(1)], handResult: result({ kind: 'tranque', winnerSeat: 1, side: 1 }) });
+    expect(tableFx(snapshotOf(before), blocked, 0).slam).toBeNull();
   });
 
   it('a new hand starts counting its moves from scratch', () => {

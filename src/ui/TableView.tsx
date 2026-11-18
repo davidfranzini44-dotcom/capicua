@@ -10,7 +10,8 @@ import { playSfx, useSfxPref } from '../lib/sfx';
 import { playEarnSfx, playPowerSfx } from '../lib/arcadeSfx';
 import { draftPickSide, draftTapTile, draftView, startDraft, type Draft } from '../lib/powerDraft';
 import { ArcadeIntro, Charges, PowerBar, PowersPanel, Stars, useArcadeIntro } from './Arcade';
-import { snapshotOf, tableFx, type Bonus, type FxSnapshot } from '../lib/tableFx';
+import { slamOf, snapshotOf, tableFx, type Bonus, type FxSnapshot } from '../lib/tableFx';
+import { chargeOf, SLAM_IMPACT_MS } from '../lib/slam';
 import { placementRun } from '../lib/tableMotion';
 import { BUBBLE_MS, PHRASE_IDS, PHRASES, type PhraseId } from '../quickchat';
 import { Board } from './Board';
@@ -146,7 +147,9 @@ function useViewportHeight() {
 const BONUS_MS = 1900;
 /** The hand summary appears this long after the hand ends (longer after a capicúa, so its pop-up finishes first). */
 const RESULT_MS = 1100;
-const RESULT_AFTER_BONUS_MS = BONUS_MS + 200;
+const RESULT_AFTER_BONUS_MS = BONUS_MS + SLAM_IMPACT_MS + 380;
+/** A domino: time to enjoy the slam and the fichas knocked all over before the summary covers them. */
+const RESULT_AFTER_SLAM_MS = 2000;
 
 /** Opponent colors in free-for-all (by position around the table). */
 const FFA_COLORS = ['var(--us)', 'var(--them)', '#6fb7ff', '#c79bff'];
@@ -223,15 +226,23 @@ export function TableView(props: TableViewProps) {
 
   // Only one thing you can do? Do it (after a beat, so you see it happen).
   const single = myMoves.length === 1 ? myMoves[0] : null;
+  /** My last ficha, ready to win the hand: it's slammed (hold to wind up), never played for me. */
+  const finisher = myTurn && !dv && myHand.length === 1 && myMoves.some((m) => m.type === 'play');
   useEffect(() => {
-    if (!autoplay || !single || draft || powersOpen || powersReady || callArmed) return;
+    if (!autoplay || !single || draft || powersOpen || powersReady || callArmed || finisher) return;
     const id = setTimeout(() => play(single), 650);
     return () => clearTimeout(id);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [autoplay, single && JSON.stringify(single), view.line.length, view.handNo, draft, powersOpen, powersReady, callArmed]);
 
   // The hand's summary waits for the last tile to land — and for a capicúa pop-up to finish.
-  const resultDelay = view.handResult?.capicua ? RESULT_AFTER_BONUS_MS : RESULT_MS;
+  const resultDelay = view.handResult?.capicua ? RESULT_AFTER_BONUS_MS : view.handResult?.kind === 'domino' ? RESULT_AFTER_SLAM_MS : RESULT_MS;
+  // A domino: the winning ficha is slammed down and knocks the others around (the Board draws it).
+  const finish = useMemo(() => {
+    const s = slamOf(view);
+    return s ? { strength: s.strength, capicua: s.capicua } : null;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [view.handResult, view.events]);
   useEffect(() => {
     if (!view.handResult) {
       setShowResult(false);
@@ -272,11 +283,18 @@ export function TableView(props: TableViewProps) {
         myTileAt.current = 0;
         continue;
       }
-      playSfx(m.sound, delay);
+      // The slam is heard when the ficha hits the table, as loud as it was slammed.
+      if (m.sound === 'slam' || m.sound === 'slamBig') playSfx(m.sound, delay + SLAM_IMPACT_MS, 0.6 + 0.4 * (fx.slam?.strength ?? 0.6));
+      else playSfx(m.sound, delay);
       delay += 120;
     }
-    if (fx.fanfare) playSfx(fx.fanfare, delay + 220);
-    if (fx.bonus) setBonus(fx.bonus);
+    const afterHit = fx.slam ? SLAM_IMPACT_MS + 260 : 0;
+    if (fx.fanfare) playSfx(fx.fanfare, Math.max(delay + 220, afterHit + 120));
+    if (fx.bonus) {
+      const b = fx.bonus;
+      if (afterHit) setTimeout(() => setBonus(b), afterHit);
+      else setBonus(b);
+    }
     if (fx.ending) playSfx(fx.ending, resultDelay);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [fxKey]);
@@ -302,7 +320,7 @@ export function TableView(props: TableViewProps) {
     if (power) {
       playPowerSfx(power); // right away, not when the server answers
       myPowerAt.current = Date.now();
-    } else if (m.type === 'play') {
+    } else if (m.type === 'play' && m.slam === undefined) {
       playSfx('tile');
       myTileAt.current = Date.now();
     }
@@ -313,6 +331,12 @@ export function TableView(props: TableViewProps) {
   const flashArcade = (text: string) => {
     setArcadeNotice(text);
     setTimeout(() => setArcadeNotice((cur) => (cur === text ? null : cur)), 3500);
+  };
+
+  /** Slam my last ficha down: it wins the hand on either end, so there's no end to pick. */
+  const slamLast = (strength: number) => {
+    const options = myMoves.filter((m): m is Extract<Move, { type: 'play' }> => m.type === 'play');
+    if (options.length) play({ ...options[options.length - 1], slam: strength });
   };
 
   const pickPower = (p: Power) => {
@@ -486,6 +510,7 @@ export function TableView(props: TableViewProps) {
               onPickSide={(side) => setDraft(draftPickSide(mine, mySeat, draft!, side))} />
           ) : (
             <Board key={view.handNo} line={view.line} origin={view.origin} newestKey={newestKey} targets={targets} selected={pending}
+              finish={finish}
               ownerOf={ownerOf} nameOf={name} lockedSide={playing ? arcade?.lock?.side ?? null : null} onPickSide={(side) => {
               const move = myMoves.find((m) => m.type === 'play' && pending && sameTile(m.tile, pending) && m.side === side);
               if (move) play(move);
@@ -584,6 +609,7 @@ export function TableView(props: TableViewProps) {
             {myHand.map((tile) => {
               const playable = dv ? dv.tiles.some((x) => sameTile(x, tile)) : myMoves.some((m) => m.type === 'play' && sameTile(m.tile, tile));
               const selected = dv ? dv.selected !== null && sameTile(dv.selected, tile) : pending !== null && sameTile(pending, tile);
+              if (finisher) return <SlamTile key={`slam-${moveKey}`} tile={tile} label={t.slamLabel} onSlam={slamLast} />;
               return (
                 <button
                   key={`${tile[0]}-${tile[1]}`}
@@ -612,6 +638,7 @@ export function TableView(props: TableViewProps) {
             <span>
               {lockNote && <Say long={lockNote} short="🔒 " />}
               {pending ? view.line.length === 0 ? (lang === 'es' ? 'Toca el centro para salir' : 'Tap the center to start') : copy.place
+                : finisher ? <Say long={t.slamHint} short={t.slamHintShort} />
                 : myTurn && myMoves.length > 0 ? (view.mustOpen ? status : copy.pick)
                 : stuck ? <Say long={t.arcade.stuck} short={t.arcade.stuckShort} className="stuck-say" /> : status}
             </span>
@@ -794,6 +821,71 @@ function useWidth(ref: RefObject<HTMLElement | null>) {
  * Extra points (capicúa, pase corrido, pase de salida) celebrated over the board. It never
  * takes a tap (the game goes on underneath) and leaves on its own.
  */
+/**
+ * My last ficha, the one that wins the hand: press and hold to wind up (it shakes harder and a meter
+ * fills, the phone ticks), let go to slam it down. A quick tap still slams, lightly.
+ */
+function SlamTile({ tile, label, onSlam }: { tile: Tile; label: string; onSlam: (strength: number) => void }) {
+  const ref = useRef<HTMLButtonElement>(null);
+  const started = useRef<number | null>(null);
+  const frame = useRef(0);
+  const ticks = useRef(0);
+  const [thrown, setThrown] = useState(false);
+  useEffect(() => () => cancelAnimationFrame(frame.current), []);
+  // If the server never takes it (a dropped connection), give the ficha back.
+  useEffect(() => {
+    if (!thrown) return;
+    const id = setTimeout(() => setThrown(false), 3000);
+    return () => clearTimeout(id);
+  }, [thrown]);
+  const tick = () => {
+    if (started.current === null) return;
+    const charge = chargeOf(performance.now() - started.current);
+    ref.current?.style.setProperty('--charge', String(charge));
+    const level = charge >= 1 ? 2 : charge >= 0.65 ? 1 : 0;
+    if (level > ticks.current) {
+      ticks.current = level;
+      navigator.vibrate?.(level === 2 ? 30 : 12);
+    }
+    frame.current = requestAnimationFrame(tick);
+  };
+  const reset = () => {
+    started.current = null;
+    cancelAnimationFrame(frame.current);
+    ref.current?.classList.remove('charging');
+    ref.current?.style.setProperty('--charge', '0');
+  };
+  const throwIt = (strength: number) => {
+    reset();
+    setThrown(true);
+    onSlam(strength);
+  };
+  return (
+    <button
+      ref={ref}
+      className={`hand-tile playable finisher ${thrown ? 'thrown' : ''}`}
+      aria-label={`${tile[0]}–${tile[1]} · ${label}`}
+      disabled={thrown}
+      onPointerDown={(e) => {
+        if (thrown || e.button > 0) return;
+        try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* keeps working without the capture */ }
+        started.current = performance.now();
+        ticks.current = 0;
+        ref.current?.classList.add('charging');
+        frame.current = requestAnimationFrame(tick);
+      }}
+      onPointerUp={() => { if (started.current !== null) throwIt(chargeOf(performance.now() - started.current)); }}
+      onPointerCancel={reset}
+      // A keyboard (Enter / Space) slams it at a good medium strength.
+      onClick={(e) => { if (e.detail === 0 && !thrown) throwIt(0.6); }}
+      onContextMenu={(e) => e.preventDefault()}
+    >
+      <HandTile tile={tile} />
+      <span className="slam-meter" aria-hidden><i /></span>
+    </button>
+  );
+}
+
 function BonusPop({ title, points, who, ours, onDone }: {
   title: string; points: number; who: string; ours: boolean; onDone: () => void;
 }) {
