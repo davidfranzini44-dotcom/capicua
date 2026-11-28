@@ -15,6 +15,9 @@ import { EnvelopeSimpleIcon } from '@phosphor-icons/react';
 
 export type Tab = 'shop' | 'profile' | 'home' | 'tables' | 'ranking';
 
+/** The chip shop (Stripe packs) is closed for now: no Tienda tab. Flip to true to bring it back. */
+export const SHOP_OPEN = false;
+
 // ---------- shell ----------
 
 export function GameShell({ tab, onTab, top, children, badges }: {
@@ -24,7 +27,7 @@ export function GameShell({ tab, onTab, top, children, badges }: {
 }) {
   const { t } = useI18n();
   const tabs: [Tab, string, string][] = [
-    ['shop', '🛒', t.nav.shop],
+    ...(SHOP_OPEN ? [['shop', '🛒', t.nav.shop] as [Tab, string, string]] : []),
     ['profile', '🧑', t.nav.profile],
     ['home', '🏠', t.nav.home],
     ['tables', '👥', t.nav.tables],

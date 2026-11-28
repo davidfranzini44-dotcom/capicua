@@ -13,7 +13,7 @@ import { Avatar, ChipBalance, LevelBadge, useErrorText } from './common';
 import { useChests } from '../lib/useChests';
 import { ChestSlots } from './Chests';
 import { useInstall } from '../lib/install';
-import { ArcadeSheet, GameShell, HomeTab, InstallSheet, ModeSheet, SettingsSheet, Sheet, TopBar, type Tab } from './MainScreen';
+import { ArcadeSheet, GameShell, HomeTab, InstallSheet, ModeSheet, SettingsSheet, Sheet, SHOP_OPEN, TopBar, type Tab } from './MainScreen';
 import { PracticeTable } from './PracticeTable';
 import { ShopTab } from './Shop';
 import { FeaturedTournaments, TournamentForm, TournamentScreen, TournamentsSection } from './Tournament';
@@ -87,6 +87,7 @@ export function Online() {
     const compra = new URLSearchParams(location.search).get('compra');
     if (compra) {
       history.replaceState(null, '', location.pathname);
+      if (!SHOP_OPEN) return setView(home);
       return setView({ kind: 'main', tab: 'shop', notice: compra === 'ok' ? t.shop.thanks : t.shop.cancelled });
     }
     // Tournament invite link: …/?torneo=ABCDE
@@ -488,7 +489,7 @@ export function MainScreen(p: MainProps) {
     );
   } else if (p.tab === 'profile') {
     body = <ProfileTab profile={p.profile!} guest={p.guest} onLinkGoogle={linkGoogle} onTournament={p.onTournament} />;
-  } else if (p.tab === 'shop') {
+  } else if (p.tab === 'shop' && SHOP_OPEN) {
     body = <ShopTab profile={p.profile!} guest={p.guest} onLinkGoogle={linkGoogle} />;
   } else {
     body = <RankingTab me={p.profile!.id} />;

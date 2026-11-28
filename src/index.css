@@ -847,7 +847,7 @@ button:disabled { cursor: default; }
 
 /* Bottom tabs */
 .bottom-nav {
-  display: grid; grid-template-columns: repeat(5, 1fr); align-items: end;
+  display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); align-items: end;
   background: linear-gradient(#1f6a40, #0f3d24); border-top: 3px solid #0a2a18;
   padding-bottom: env(safe-area-inset-bottom); position: relative; z-index: 5;
 }
