@@ -2364,6 +2364,11 @@ export const handlers = {
     } else {
       throw new HttpError(400, 'bad_invite');
     }
+    // Already here (at this table, or in this tournament): no point popping an invite up on their screen.
+    const [here] = roomId
+      ? await sql`select 1 from room_seats where room_id = ${roomId} and user_id = ${userId} and not left_game`
+      : await sql`select 1 from tournament_entries where tournament_id = ${tournamentId!} and ${userId} in (player1, player2)`;
+    if (here) return { sent: false };
     // One live invite per friend: sending again replaces it (and re-sending within 15 s does nothing).
     const [inv] = await sql`
       insert into table_invites (from_user, to_user, room_id, tournament_id, details)
