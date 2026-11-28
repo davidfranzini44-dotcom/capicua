@@ -4,8 +4,11 @@ Practice mode works with no setup (`npm run dev`). Online play, chips, chests,
 the shop and the admin panel run on the accounts below.
 
 ## Live now
-- Site: **https://domino-apuestas.vercel.app** (Vercel project `domino-apuestas`,
-  team davidfranzini44-3789s-projects). Build variables `VITE_SUPABASE_URL` /
+- Site: **https://capicua.fun** (Vercel project `domino-apuestas`,
+  team davidfranzini44-3789s-projects; www.capicua.fun forwards to it, and the old
+  https://domino-apuestas.vercel.app still works). The domain is registered at
+  Network Solutions, which also hosts its DNS: A `@` → 216.198.79.1 and 64.29.17.1,
+  CNAME `www` → 99f7582143727f78.vercel-dns-017.com. Build variables `VITE_SUPABASE_URL` /
   `VITE_SUPABASE_ANON_KEY` are saved on the project.
 - Backend: Supabase project **capicua**, ref `acohdemaxyzembfztior`
   All migrations applied.
@@ -28,7 +31,7 @@ Supabase project, update the `push_url` row in `app_secrets` to that project's f
 
    **Authentication → URL Configuration**
    - Site URL: `https://domino-apuestas.vercel.app`
-   - Redirect URLs: `https://domino-apuestas.vercel.app/**` and `http://localhost:5180/**`
+   - Redirect URLs: `https://capicua.fun/**`, `https://domino-apuestas.vercel.app/**` and `http://localhost:5180/**`
 
 2. **Google login** — console.cloud.google.com → OAuth consent screen →
    Credentials → OAuth client (Web). Authorized redirect URI:
@@ -46,7 +49,7 @@ Supabase project, update the `push_url` row in `app_secrets` to that project's f
      events `checkout.session.completed` and
      `checkout.session.async_payment_succeeded` → copy its signing secret.
    - Supabase → Edge Functions → Secrets: `STRIPE_SECRET_KEY` (sk_…),
-     `STRIPE_WEBHOOK_SECRET` (whsec_…), `SITE_URL` = `https://domino-apuestas.vercel.app`.
+     `STRIPE_WEBHOOK_SECRET` (whsec_…), `SITE_URL` = `https://capicua.fun`.
 
    Until these exist the shop says "La tienda abre pronto".
    Chips never convert back to money — there is no cash-out anywhere.

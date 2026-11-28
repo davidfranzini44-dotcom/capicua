@@ -870,7 +870,7 @@ async function playOutAbandoned(tx: Tx, roomId: string) {
 const DIDIT_BASE = 'https://verification.didit.me';
 /** "Verificacion Cedula RD" (the same Didit flow Reparando uses); app_secrets.didit_workflow_id overrides it. */
 const DIDIT_WORKFLOW = '657c955c-8aa0-4844-b2d2-d344269accd3';
-const SITE = 'https://domino-apuestas.vercel.app';
+const SITE = 'https://capicua.fun';
 
 interface ClaimDb {
   id: string; tournament_id: string; user_id: string; place: number; prize: string;

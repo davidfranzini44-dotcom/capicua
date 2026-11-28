@@ -12,7 +12,7 @@ import * as webpush from 'jsr:@negrel/webpush@0.3';
 import type postgres from 'npm:postgres@3.4.5';
 import { db } from '../game/db.ts';
 
-const SITE = 'https://domino-apuestas.vercel.app';
+const SITE = 'https://capicua.fun';
 const cors = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
