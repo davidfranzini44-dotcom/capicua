@@ -9,6 +9,7 @@
 
 import type postgres from 'npm:postgres@3.4.5';
 import { AccessToken } from 'npm:livekit-server-sdk@2';
+import { createClient } from 'npm:@supabase/supabase-js@2';
 import { chooseMove } from '../_shared/bot.ts';
 import {
   applyMove, forcedMove, isArcade, isPollona, newGame, nextHand, seatsOf, sideOf, standings,
@@ -2020,6 +2021,65 @@ export const handlers = {
       where id = ${userId}`;
     await sql`delete from queue where user_id = ${userId}`;
     return { ok: true };
+  },
+
+  /**
+   * Delete a player for good. The login goes, and with it everything of theirs (chips, friends,
+   * invites, messages, notifications); past tables keep the name they played under. Someone who is
+   * part of a tournament's history can't be removed without breaking the brackets, so that account
+   * is emptied and locked instead. The admin types the player's name to confirm.
+   */
+  async admin_delete_user(uid: string, { userId, confirmName }: { userId: string; confirmName: string }) {
+    await adminOnly(uid);
+    if (!userId || userId === uid) throw new HttpError(400, 'cannot_delete_self');
+    if (await isAdmin(sql, userId)) throw new HttpError(403, 'cannot_delete_admin');
+    const plan = await sql.begin(async (tx) => {
+      const [p] = await tx`select id, display_name, chips from profiles where id = ${userId} for update`;
+      if (!p) throw new HttpError(404, 'no_user');
+      if (String(confirmName ?? '').trim().toLowerCase() !== String(p.display_name).trim().toLowerCase()) {
+        throw new HttpError(400, 'confirm_name');
+      }
+      const [seated] = await tx`
+        select 1 from room_seats s join rooms r on r.id = s.room_id
+        where s.user_id = ${userId} and r.phase <> 'finished' limit 1`;
+      if (seated) throw new HttpError(409, 'user_at_table');
+      const [t] = await tx`
+        select exists (select 1 from tournaments where host = ${userId})
+            or exists (select 1 from tournament_entries where ${userId} in (player1, player2)) as kept`;
+      const mode = t.kept ? 'anonymized' : 'deleted';
+      await tx`delete from queue where user_id = ${userId}`;
+      await tx`
+        insert into admin_actions (admin_id, action, target_id, target_name, details)
+        values (${uid}, ${mode === 'deleted' ? 'delete_user' : 'anonymize_user'}, ${userId}, ${p.display_name},
+                ${tx.json({ chips: Number(p.chips) } as never)})`;
+      if (mode === 'deleted') {
+        // Their name stays on the tables and hands they played; the rows just stop pointing at them.
+        await tx`update room_seats set user_id = null where user_id = ${userId}`;
+        await tx`update game_hands set user_id = null where user_id = ${userId}`;
+        await tx`update rooms set host = null where host = ${userId}`;
+      } else {
+        await tx`
+          update profiles set display_name = ${`Borrado ${userId.slice(0, 4)}`}, avatar_url = null, chips = 0,
+            banned_until = 'infinity', ban_reason = 'cuenta eliminada'
+          where id = ${userId}`;
+        await tx`delete from friendships where ${userId} in (user_a, user_b)`;
+        await tx`delete from table_invites where ${userId} in (from_user, to_user)`;
+        await tx`delete from direct_messages where ${userId} in (sender_id, recipient_id)`;
+        await tx`delete from push_subscriptions where user_id = ${userId}`;
+      }
+      return { mode, name: p.display_name as string };
+    });
+    const auth = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, {
+      auth: { persistSession: false, autoRefreshToken: false },
+    });
+    const { error } = plan.mode === 'deleted'
+      ? await auth.auth.admin.deleteUser(userId)
+      : await auth.auth.admin.updateUserById(userId, { ban_duration: '876000h' });
+    if (error) {
+      console.error('admin_delete_user auth', plan.mode, error.message);
+      throw new HttpError(500, 'delete_failed');
+    }
+    return plan;
   },
 
   async admin_tables(uid: string) {

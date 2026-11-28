@@ -313,6 +313,7 @@ function FairPlayView({ onOpen }: { onOpen: (id: string) => void }) {
 }
 
 function UserDetail({ id, onBack, onOpen }: { id: string; onBack: () => void; onOpen: (id: string) => void }) {
+  const [gone, setGone] = useState<string | null>(null);
   const { t } = useI18n();
   const errText = useErrorText();
   const { data, error, reload } = useAdmin<{ user: UserRow; ledger: LedgerRow[]; purchases: PurchaseRow[] } & Partial<FairUser>>('admin_user', { id });
@@ -323,9 +324,28 @@ function UserDetail({ id, onBack, onOpen }: { id: string; onBack: () => void; on
     setMsg(null);
     try { await fn(); setMsg(done); reload(); } catch (e) { setMsg(errText(e)); }
   };
+  if (gone) {
+    return (
+      <div className="admin-user">
+        <button className="link-btn back" onClick={onBack}>← {t.admin.users}</button>
+        <p className="note-ok">{gone}</p>
+      </div>
+    );
+  }
   if (error) return <p className="error">{error}</p>;
   if (!data) return <p className="fine">{t.loading}</p>;
   const u = data.user;
+  const deleteUser = async () => {
+    const typed = prompt(`${t.admin.deleteAsk} ${u.display_name}`);
+    if (typed === null) return;
+    setMsg(null);
+    try {
+      const r = await api<{ mode: 'deleted' | 'anonymized' }>('admin_delete_user', { userId: u.id, confirmName: typed });
+      setGone(r.mode === 'deleted' ? t.admin.deleted : t.admin.anonymized);
+    } catch (e) {
+      setMsg(errText(e));
+    }
+  };
   const banned = u.banned_until && new Date(u.banned_until).getTime() > Date.now();
   return (
     <div className="admin-user">
@@ -364,6 +384,11 @@ function UserDetail({ id, onBack, onOpen }: { id: string; onBack: () => void; on
           <button onClick={() => confirm(t.admin.permConfirm) && act(() => api('admin_ban', { userId: u.id, hours: -1, reason: note || 'admin' }), t.admin.done)}>∞</button>
           <button className="on" disabled={!banned} onClick={() => act(() => api('admin_ban', { userId: u.id, hours: 0 }), t.admin.done)}>{t.admin.unban}</button>
         </div>
+      </section>
+      <section className="card admin-danger">
+        <h3>🗑️ {t.admin.deleteUser}</h3>
+        <p className="fine left">{t.admin.deleteHint}</p>
+        <button className="btn danger" onClick={deleteUser}>{t.admin.deleteUser}</button>
       </section>
       {msg && <p className="note-ok">{msg}</p>}
 

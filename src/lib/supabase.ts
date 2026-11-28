@@ -44,11 +44,14 @@ export class ApiError extends Error {
   }
 }
 
+/** The server gives up after 20 s; past this the request is dropped here too ("busy", try again). */
+const API_TIMEOUT_MS = 25_000;
+
 /** Calls the `game` edge function — the only way the client changes anything. */
 export async function api<T = { ok: true }>(action: string, payload: Record<string, unknown> = {}): Promise<T> {
-  const { data, error } = await supabase.functions.invoke('game', { body: { action, ...payload } });
+  const { data, error } = await supabase.functions.invoke('game', { body: { action, ...payload }, timeout: API_TIMEOUT_MS });
   if (error) {
-    let code = 'server_error';
+    let code = (error as { name?: string }).name === 'FunctionsFetchError' ? 'busy' : 'server_error';
     try {
       code = (await (error as { context?: Response }).context?.json())?.error ?? code;
     } catch { /* not JSON */ }

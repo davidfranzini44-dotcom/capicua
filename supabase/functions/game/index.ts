@@ -4,6 +4,7 @@
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import { clientIp } from '../_shared/fairplay.ts';
 import { cronTick, handlers, HttpError, ready, recordNetwork } from './handlers.ts';
+import { resetDb } from './db.ts';
 
 const cors = {
   'Access-Control-Allow-Origin': '*',
@@ -16,6 +17,26 @@ const NOTES_NETWORK = new Set(['queue_join', 'queue_status', 'join_room', 'creat
 
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { ...cors, 'Content-Type': 'application/json' } });
+
+/**
+ * No request waits longer than this. On Nov 18 three requests hung for 108 s (until the copy was
+ * killed) and froze that player's game; now the player gets "busy" and tries again, and this copy
+ * drops its database connection in case that's what was stuck.
+ */
+const DEADLINE_MS = 20_000;
+class Deadline extends Error {}
+const withDeadline = <T>(work: Promise<T>): Promise<T> =>
+  new Promise<T>((resolve, reject) => {
+    const id = setTimeout(() => reject(new Deadline()), DEADLINE_MS);
+    work.then((v) => { clearTimeout(id); resolve(v); }, (e) => { clearTimeout(id); reject(e); });
+  });
+
+/** One line per failed or slow request, so the next "it wasn't working" can be traced to an action. */
+function logRequest(action: string, status: number, started: number, uid: string, code?: string) {
+  const ms = Date.now() - started;
+  if (status < 400 && ms < 3000) return;
+  console.log(JSON.stringify({ action, status, ms, code, user: uid.slice(0, 8) }));
+}
 
 async function userId(req: Request): Promise<string> {
   const auth = req.headers.get('Authorization') ?? '';
@@ -38,13 +59,34 @@ Deno.serve(async (req) => {
     }
     const uid = await userId(req);
     const body = await req.json();
-    const handler = handlers[body?.action as keyof typeof handlers];
+    const action = String(body?.action ?? '');
+    const handler = handlers[action as keyof typeof handlers];
     if (!handler) throw new HttpError(400, 'unknown_action');
-    await ready();
-    if (NOTES_NETWORK.has(body.action)) {
-      await recordNetwork(uid, clientIp(req.headers)).catch((e) => console.error('recordNetwork', e));
+    const started = Date.now();
+    try {
+      const result = await withDeadline((async () => {
+        await ready();
+        if (NOTES_NETWORK.has(action)) {
+          await recordNetwork(uid, clientIp(req.headers)).catch((e) => console.error('recordNetwork', e));
+        }
+        return await handler(uid, body);
+      })());
+      logRequest(action, 200, started, uid);
+      return json(result);
+    } catch (e) {
+      if (e instanceof Deadline) {
+        resetDb();
+        logRequest(action, 503, started, uid, 'deadline');
+        return json({ error: 'busy' }, 503);
+      }
+      if (e instanceof HttpError) {
+        logRequest(action, e.status, started, uid, e.code);
+        return json({ error: e.code }, e.status);
+      }
+      console.error(action, e);
+      logRequest(action, 500, started, uid, 'server_error');
+      return json({ error: 'server_error' }, 500);
     }
-    return json(await handler(uid, body));
   } catch (e) {
     if (e instanceof HttpError) return json({ error: e.code }, e.status);
     console.error(e);

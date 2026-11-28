@@ -7,6 +7,7 @@ import { api, ApiError, type Profile } from '../lib/supabase';
 import { getShowLastSeen, setShowLastSeen } from '../lib/presence';
 import type { Push } from '../lib/push';
 import { useSocial, type Friend, type Invite, type InviteTarget, type Social } from '../lib/social';
+import { playSfx } from '../lib/sfx';
 import { usePlayerStats, type PlayerStats } from '../lib/useRoom';
 import { Avatar, useErrorText } from './common';
 import { ProfileCard } from './ProfileCard';
@@ -346,6 +347,14 @@ export function InviteToast({ onRoom, onTournament, join = joinInvitedRoom }: {
   /** The invite whose "you'll forfeit your game" warning is showing. */
   const [warn, setWarn] = useState<string | null>(null);
   const inv = s?.invites[0];
+  // A new invite knocks (and buzzes the phone) so it isn't missed while looking at something else.
+  const announced = useRef<string | null>(null);
+  useEffect(() => {
+    if (!inv || announced.current === inv.id) return;
+    announced.current = inv.id;
+    playSfx('knock');
+    try { navigator.vibrate?.([90, 60, 90]); } catch { /* not supported */ }
+  }, [inv]);
   if (!s || !inv) return null;
   const d = inv.details;
   const friend = s.friends.find((f) => f.id === inv.from_user);

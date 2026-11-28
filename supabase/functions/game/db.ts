@@ -46,6 +46,16 @@ async function connect(): Promise<postgres.Sql> {
 
 let pending: Promise<postgres.Sql> | null = null;
 
+/**
+ * Throw this copy's connection away (a request got stuck on it): the next request opens a fresh one.
+ * Whatever the stuck one was doing is rolled back by the database when it closes.
+ */
+export function resetDb() {
+  const old = pending;
+  pending = null;
+  old?.then((sql) => sql.end({ timeout: 0 })).catch(() => {});
+}
+
 /** This copy's shared connection, opened on first use. */
 export function db(): Promise<postgres.Sql> {
   pending ??= connect().catch((e) => {
