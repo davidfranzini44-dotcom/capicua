@@ -206,7 +206,7 @@ export function FriendsSection({ profile, onQuickInvite, onWatch, push }: {
       {push && (push.state === 'off' || push.state === 'install') && (
         <div className="push-nudge friends-push">
           <span><BellIcon size={17} />{push.state === 'install' ? t.push.install : t.push.nudge}</span>
-          {push.state === 'off' && <button className="btn primary small" disabled={push.busy} onClick={push.toggle}>{t.push.turnOn}</button>}
+          {push.state === 'off' && <button className="btn primary small" disabled={push.busy} onClick={push.toggle}>{push.busy ? t.push.turningOn : t.push.turnOn}</button>}
         </div>
       )}
       {cardFriend && (

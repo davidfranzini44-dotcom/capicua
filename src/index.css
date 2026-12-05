@@ -1301,6 +1301,11 @@ button:disabled { cursor: default; }
 .push-steps.plain li { display: flex; align-items: center; gap: 10px; font-size: .92rem; }
 .push-steps.plain li::before { content: '🔔'; flex: none; }
 .push-prompt-done { margin: 6px 0 10px; font-size: 1.15rem; font-weight: 700; }
+.push-prompt-error {
+  width: 100%; margin: 2px 0; padding: 10px 12px; box-sizing: border-box; border-radius: 12px;
+  background: rgba(255, 107, 107, .12); border: 1px solid rgba(255, 107, 107, .38); color: #ffd0d0;
+  font-size: .86rem; line-height: 1.35; text-align: left;
+}
 
 /* Real prizes (official tournaments): the prize card, its rules, the winner's banner and claim */
 .real-prize {

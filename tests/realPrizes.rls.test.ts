@@ -3,7 +3,7 @@
 import { PGlite, type Transaction } from '@electric-sql/pglite';
 import { beforeAll, describe, expect, it } from 'vitest';
 import BASE from './sql/share_base.sql?raw';
-import PRIZES from '../supabase/migrations/20261020000000_real_prizes.sql?raw';
+import PRIZES from '../supabase/migrations/20261012190628_real_prizes.sql?raw';
 
 // What the migration builds on (the real tables carry more columns).
 const BEFORE = `

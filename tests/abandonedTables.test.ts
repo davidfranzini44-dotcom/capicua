@@ -4,7 +4,7 @@
 import { PGlite } from '@electric-sql/pglite';
 import { beforeAll, describe, expect, it } from 'vitest';
 import BASE from './sql/share_base.sql?raw';
-import CLEANUP from '../supabase/migrations/20261127000000_abandoned_tables_admin_delete.sql?raw';
+import CLEANUP from '../supabase/migrations/20261128010150_abandoned_tables_admin_delete.sql?raw';
 
 // What the migration builds on that the shared test schema doesn't carry.
 const BEFORE = `

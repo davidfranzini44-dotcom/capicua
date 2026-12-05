@@ -149,7 +149,7 @@ function data(over: Partial<RoomData>): RoomData {
   } as RoomData;
 }
 
-const fakePush = (state: Push['state']): Push => ({ state, ready: true, busy: false, toggle: async () => {}, refresh: async () => {} });
+const fakePush = (state: Push['state']): Push => ({ state, ready: true, busy: false, issue: null, toggle: async () => {}, refresh: async () => {} });
 /** Today's missions: the easy one ready to collect, the medium one done, the hard one under way. */
 function fakeMissions(): Missions {
   const resets = new Date(Date.now() + (5 * 60 + 12) * 60_000).toISOString();

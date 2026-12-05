@@ -40,14 +40,15 @@ export function PushPromptSheet({ push, onInstall, onClose }: { push: Push; onIn
       <h2>{t.push.promptTitle}</h2>
       <p className="fine">{t.push.promptWhy}</p>
       <ul className="push-steps plain">{t.push.promptList.map((s, i) => <li key={i}>{s}</li>)}</ul>
-      <button className="btn primary wide" disabled={push.busy} onClick={push.toggle}>🔔 {t.push.turnOn}</button>
+      {push.issue && <p className="push-prompt-error" role="status">{push.issue === 'dismissed' ? t.push.dismissed : t.push.failed}</p>}
+      <button className="btn primary wide" disabled={push.busy} onClick={push.toggle}>🔔 {push.busy ? t.push.turningOn : t.push.turnOn}</button>
     </>
   );
   return (
     <Sheet onClose={onClose} className="push-prompt">
       <div className="push-prompt-icon" aria-hidden><BellRingingIcon size={44} weight="fill" /></div>
       {body}
-      {push.state !== 'on' && <button className="btn ghost wide" onClick={onClose}>{t.push.notNow}</button>}
+      {push.state !== 'on' && <button className="btn ghost wide" disabled={push.busy} onClick={onClose}>{t.push.notNow}</button>}
     </Sheet>
   );
 }

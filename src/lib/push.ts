@@ -11,6 +11,10 @@ import { onlineEnabled, supabase } from './supabase';
  * unsupported: this browser can't do push at all.
  */
 export type PushState = 'on' | 'off' | 'denied' | 'install' | 'unsupported';
+export type PushIssue = 'dismissed' | 'failed' | null;
+
+const PUSH_SETUP_TIMEOUT_MS = 20_000;
+const PUSH_PERMISSION_TIMEOUT_MS = 30_000;
 
 const isIos = () => /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 const standalone = () => matchMedia('(display-mode: standalone)').matches || (navigator as unknown as { standalone?: boolean }).standalone === true;
@@ -20,8 +24,27 @@ function supported(): PushState | null {
   return isIos() && !standalone() ? 'install' : 'unsupported';
 }
 
+function within<T>(promise: PromiseLike<T>, ms: number): Promise<T> {
+  let timer: ReturnType<typeof setTimeout>;
+  return Promise.race([
+    Promise.resolve(promise),
+    new Promise<T>((_, reject) => { timer = setTimeout(() => reject(new Error('push_timeout')), ms); }),
+  ]).finally(() => clearTimeout(timer!));
+}
+
+/** A newly registered worker is not immediately active; PushManager needs the active one. */
+export async function activeServiceWorker(
+  serviceWorker: Pick<ServiceWorkerContainer, 'getRegistration' | 'register' | 'ready'>,
+  timeoutMs = PUSH_SETUP_TIMEOUT_MS,
+) {
+  const current = await within(serviceWorker.getRegistration(), timeoutMs);
+  if (current?.active) return current;
+  if (!current) await within(serviceWorker.register('/sw.js'), timeoutMs);
+  return await within(serviceWorker.ready, timeoutMs);
+}
+
 async function registration() {
-  return (await navigator.serviceWorker.getRegistration()) ?? (await navigator.serviceWorker.register('/sw.js'));
+  return await activeServiceWorker(navigator.serviceWorker);
 }
 
 const fromB64url = (s: string) => {
@@ -30,18 +53,25 @@ const fromB64url = (s: string) => {
 };
 
 async function publicKey(): Promise<string> {
-  const { data } = await supabase.rpc('push_public_key');
-  if (data) return data as string;
+  try {
+    const { data } = await within(supabase.rpc('push_public_key'), PUSH_SETUP_TIMEOUT_MS);
+    if (data) return data as string;
+  } catch { /* The public init endpoint is the fallback. */ }
   // First device ever: the push function makes the app's keys.
   const url = `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/push?action=init`;
-  const res = await (await fetch(url)).json();
-  if (!res.publicKey) throw new Error('no push key');
-  return res.publicKey;
+  const response = await within(fetch(url), PUSH_SETUP_TIMEOUT_MS);
+  if (!response.ok) throw new Error('push_key_failed');
+  const body = await within(response.json() as Promise<{ publicKey?: string }>, PUSH_SETUP_TIMEOUT_MS);
+  if (!body.publicKey) throw new Error('no_push_key');
+  return body.publicKey;
 }
 
 async function save(sub: PushSubscription, lang: string) {
   const j = sub.toJSON();
-  const { error } = await supabase.rpc('push_subscribe', { p_endpoint: j.endpoint, p_p256dh: j.keys?.p256dh, p_auth: j.keys?.auth, p_lang: lang });
+  const { error } = await within(
+    supabase.rpc('push_subscribe', { p_endpoint: j.endpoint, p_p256dh: j.keys?.p256dh, p_auth: j.keys?.auth, p_lang: lang }),
+    PUSH_SETUP_TIMEOUT_MS,
+  );
   if (error) throw error;
 }
 
@@ -49,7 +79,8 @@ export async function pushState(): Promise<PushState> {
   const no = supported();
   if (no) return no;
   if (Notification.permission === 'denied') return 'denied';
-  const sub = await (await navigator.serviceWorker.getRegistration())?.pushManager.getSubscription();
+  const reg = await within(navigator.serviceWorker.getRegistration(), PUSH_SETUP_TIMEOUT_MS);
+  const sub = reg ? await within(reg.pushManager.getSubscription(), PUSH_SETUP_TIMEOUT_MS) : null;
   return sub && Notification.permission === 'granted' ? 'on' : 'off';
 }
 
@@ -57,20 +88,33 @@ export async function pushState(): Promise<PushState> {
 export async function enablePush(lang: string): Promise<PushState> {
   const no = supported();
   if (no) return no;
-  const permission = await Notification.requestPermission();
+  const permission = Notification.permission === 'granted'
+    ? 'granted'
+    : await within(Notification.requestPermission(), PUSH_PERMISSION_TIMEOUT_MS);
   if (permission !== 'granted') return permission === 'denied' ? 'denied' : 'off';
   const reg = await registration();
-  const sub = (await reg.pushManager.getSubscription())
-    ?? (await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: fromB64url(await publicKey()) }));
-  await save(sub, lang);
+  const existing = await within(reg.pushManager.getSubscription(), PUSH_SETUP_TIMEOUT_MS);
+  const sub = existing ?? await within(
+    reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: fromB64url(await publicKey()) }),
+    PUSH_SETUP_TIMEOUT_MS,
+  );
+  try {
+    await save(sub, lang);
+  } catch (error) {
+    // A browser-only subscription is useless and would falsely make the UI say "on".
+    await within(sub.unsubscribe(), PUSH_SETUP_TIMEOUT_MS).catch(() => false);
+    throw error;
+  }
   return 'on';
 }
 
 export async function disablePush(): Promise<PushState> {
-  const sub = await (await navigator.serviceWorker.getRegistration())?.pushManager.getSubscription();
+  const reg = await within(navigator.serviceWorker.getRegistration(), PUSH_SETUP_TIMEOUT_MS);
+  const sub = reg ? await within(reg.pushManager.getSubscription(), PUSH_SETUP_TIMEOUT_MS) : null;
   if (sub) {
-    await supabase.rpc('push_unsubscribe', { p_endpoint: sub.endpoint });
-    await sub.unsubscribe();
+    const { error } = await within(supabase.rpc('push_unsubscribe', { p_endpoint: sub.endpoint }), PUSH_SETUP_TIMEOUT_MS);
+    if (error) throw error;
+    await within(sub.unsubscribe(), PUSH_SETUP_TIMEOUT_MS);
   }
   return 'off';
 }
@@ -86,11 +130,12 @@ export function usePush(uid: string | undefined, lang: string) {
   /** The device has been asked (until then `state` is only a placeholder). */
   const [ready, setReady] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [issue, setIssue] = useState<PushIssue>(null);
 
   useEffect(() => {
     if (!uid || !onlineEnabled) return;
     let alive = true;
-    pushState().then(async (s) => {
+    pushState().catch(() => 'off' as const).then(async (s) => {
       if (!alive) return;
       setState(s);
       setReady(true);
@@ -113,9 +158,13 @@ export function usePush(uid: string | undefined, lang: string) {
 
   const toggle = useCallback(async () => {
     setBusy(true);
+    setIssue(null);
     try {
-      setState(state === 'on' ? await disablePush() : await enablePush(lang));
+      const next = state === 'on' ? await disablePush() : await enablePush(lang);
+      setState(next);
+      if (state !== 'on' && next === 'off') setIssue('dismissed');
     } catch {
+      setIssue('failed');
       setState(await pushState().catch(() => 'off' as const));
     } finally {
       setBusy(false);
@@ -124,11 +173,12 @@ export function usePush(uid: string | undefined, lang: string) {
 
   /** Ask the device again (after the player changed it in the phone's settings). */
   const refresh = useCallback(async () => {
+    setIssue(null);
     setState(await pushState().catch(() => 'off' as const));
     setReady(true);
   }, []);
 
-  return { state, ready, busy, toggle, refresh };
+  return { state, ready, busy, issue, toggle, refresh };
 }
 
 /** Worth asking about on this device (unsupported browsers are left alone). */
