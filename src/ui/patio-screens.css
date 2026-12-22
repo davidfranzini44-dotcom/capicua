@@ -1,0 +1,477 @@
+/*
+ * El patio — the rest of the game: Mesas, Perfil, Ranking, friends, the inbox, missions, chests,
+ * tournaments, watching and the broadcast view. Same rules as patio.css: everything is under
+ * html[data-look=patio], nothing here changes what a screen does.
+ */
+
+/* ---------- pages on the floor: titles, small print, links that are buttons ---------- */
+html[data-look=patio] .tab-page { position: relative; gap: 12px; padding: 14px 14px 26px; }
+html[data-look=patio] .tab-page > :where(:not(.p-deco)) { position: relative; z-index: 1; }
+html[data-look=patio] :is(.tab-title, .screen-title) {
+  align-self: center; max-width: 100%; margin: 0; padding: 7px 18px 4px; border-radius: 14px;
+  background: var(--p-iv-bg); box-shadow: 0 4px 0 var(--p-ivE), inset 0 2px 0 #fff, var(--p-castS);
+  font: 800 1.3rem/1.15 var(--p-num); color: var(--p-ink); text-align: center; overflow-wrap: anywhere;
+}
+/* Someone without a photo is a warm disc with a white initial, the same as at the table. */
+html[data-look=patio] .avatar { background: linear-gradient(160deg, #f6a04d, #e2662b); color: #fff; font-family: var(--p-num); text-shadow: 0 1.5px 0 rgba(0,0,0,.22); }
+/* A title that is already chalked on a slate (the queue) stays chalk. */
+html[data-look=patio] :is(.p-slate, .sheet) :is(.tab-title, .screen-title) { align-self: auto; padding: 0; border-radius: 0; background: none; box-shadow: none; }
+/* Small print lying on the tiles gets a strip of paper under it, so it reads. */
+html[data-look=patio] :is(.tab-page, .tour-section, .tour-screen, .p-open, .cast-setup) > .fine,
+html[data-look=patio] .screen > .fine:not(.seat-note) {
+  align-self: center; margin: 0; padding: 5px 11px 4px; border-radius: 10px;
+  background: rgba(255,250,240,.9); color: var(--p-soft); box-shadow: 0 1px 2px rgba(28,40,52,.14);
+}
+html[data-look=patio] :is(.tab-page, .tour-section, .tour-screen) > .section-title,
+html[data-look=patio] .tour-list > .label, html[data-look=patio] .br-round h4, html[data-look=patio] .p-open .card-head h3 {
+  align-self: flex-start; margin: 4px 0 0; padding: 5px 13px 3px; border-radius: 99px; background: rgba(255,250,240,.94);
+  font: 800 .98rem/1.15 var(--p-num); color: var(--p-ink); text-transform: none; letter-spacing: 0; box-shadow: 0 1px 2px rgba(28,40,52,.16);
+}
+html[data-look=patio] .profile-page > .section-title { align-self: center; }
+html[data-look=patio] .hub-top { align-items: center; }
+html[data-look=patio] :is(.hub-top .link-btn.back, .link-btn.signout, .rename-btn, .photo-actions .link-btn, .p-open .card-head .link-btn, .friends-edit, .cast-setup > .link-btn) {
+  display: inline-flex; align-items: center; gap: 5px; margin: 0; padding: 8px 14px 5px; border-radius: 12px;
+  background: var(--p-iv-bg); box-shadow: 0 3px 0 var(--p-ivE), inset 0 2px 0 #fff, var(--p-castS);
+  color: var(--p-ink); font: 800 .9rem/1.1 var(--p-num); text-decoration: none;
+}
+html[data-look=patio] .link-btn.signout { align-self: center; color: #a82f27; }
+html[data-look=patio] :is(.hub-top .link-btn.back, .link-btn.signout, .rename-btn, .photo-actions .link-btn, .p-open .card-head .link-btn, .friends-edit):active { transform: translateY(2px); box-shadow: 0 1px 0 var(--p-ivE), inset 0 2px 0 #fff; }
+html[data-look=patio] .card .label, html[data-look=patio] .card.form .label { color: var(--p-soft); font: 800 .74rem/1.2 var(--p-label); }
+html[data-look=patio] .name-status.bad, html[data-look=patio] .tour-when.error { color: #a82f27; }
+html[data-look=patio] .name-status.ok { color: #156b40; }
+html[data-look=patio] .name-status { align-self: flex-start; font: 800 .82rem/1.3 var(--p-label); }
+html[data-look=patio] .name-status:not(:empty) { padding: 3px 9px 2px; border-radius: 9px; background: rgba(255,250,240,.92); }
+html[data-look=patio] .sheet .name-status:not(:empty) { background: none; padding: 0; }
+html[data-look=patio] .p-lobby .lobby-actions > .fine { flex: 0 1 auto; padding: 5px 11px 4px; border-radius: 10px; background: rgba(255,250,240,.9); color: var(--p-soft); }
+html[data-look=patio] .sheet .name-status.bad { color: var(--p-chalkR); }
+html[data-look=patio] .sheet .name-status.ok { color: #8be8b4; }
+html[data-look=patio] .name-suggest { align-self: flex-start; padding: 6px 10px; border-radius: 12px; background: rgba(255,250,240,.9); }
+html[data-look=patio] .sheet .name-suggest { padding: 0; background: none; }
+html[data-look=patio] .name-suggest small { color: var(--muted); }
+/* The name on the door: sign-in, choosing a name, the shared and broadcast pages. */
+html[data-look=patio] .logo {
+  display: table; align-self: center; margin: 10px auto 0; padding: 7px 24px 4px; border-radius: 16px; background: var(--p-wood-bg);
+  box-shadow: var(--p-wood-sh), var(--p-cast); color: #fff8e6; font: 800 2rem/1.1 var(--p-num); letter-spacing: .06em;
+  text-transform: uppercase; text-shadow: 0 2px 0 rgba(60,28,8,.5);
+}
+html[data-look=patio] .name-suggest button { border: 0; background: var(--p-iv-bg); color: var(--p-ink); box-shadow: 0 2px 0 var(--p-ivE), inset 0 1.5px 0 #fff; font: 800 .84rem/1.2 var(--p-num); }
+
+/* ---------- Mesas ---------- */
+html[data-look=patio] .tab-actions { gap: 10px; }
+/* Open tables: each one is the table from above, with a free chair to take. */
+html[data-look=patio] .card.p-open { display: flex; flex-direction: column; gap: 10px; padding: 0; background: none; box-shadow: none; border-radius: 0; }
+html[data-look=patio] .p-open .card-head { align-items: center; }
+html[data-look=patio] .p-open .card-head h3 { margin: 0; }
+html[data-look=patio] .p-open .open-table {
+  display: grid; grid-template-columns: 84px minmax(0, 1fr) auto; grid-template-rows: auto auto; align-items: center; column-gap: 12px; row-gap: 3px;
+  width: 100%; margin: 0; padding: 6px 13px 6px 7px; border: 0; border-radius: 16px; text-align: left; color: var(--p-ink);
+  background: var(--p-iv-bg); box-shadow: 0 4px 0 var(--p-ivE), inset 0 2px 0 #fff, var(--p-castS); font: 800 .98rem/1.2 var(--p-num);
+}
+html[data-look=patio] .p-open .open-table:active:not(:disabled) { transform: translateY(2px); box-shadow: 0 2px 0 var(--p-ivE), inset 0 2px 0 #fff; }
+html[data-look=patio] .p-open .open-table > span:nth-of-type(2) { grid-column: 2; grid-row: 1; align-self: end; min-width: 0; overflow-wrap: anywhere; }
+html[data-look=patio] .p-open .open-table .fine { grid-column: 2; grid-row: 2; align-self: start; min-width: 0; padding: 0; background: none; box-shadow: none; white-space: normal; overflow-wrap: anywhere; }
+html[data-look=patio] .p-open .ot-stake {
+  grid-column: 3; grid-row: 1 / span 2; padding: 6px 11px 3px; border-radius: 99px; white-space: nowrap;
+  background: var(--p-slate); color: var(--p-chalkY); font: 800 .94rem/1.1 var(--p-num);
+}
+html[data-look=patio] .p-open-scene { grid-column: 1; grid-row: 1 / span 2; position: relative; display: block; width: 84px; height: 84px; --cw: 32px; }
+html[data-look=patio] .p-open-table {
+  position: absolute; left: 50%; top: 50%; z-index: 2; width: 36px; height: 36px; margin: -18px 0 0 -18px; border-radius: 8px;
+  border: 4px solid var(--p-w2); background: var(--p-felt-bg); box-shadow: inset 0 2px 4px rgba(0,0,0,.4), 2px 3px 3px rgba(28,40,52,.3);
+}
+html[data-look=patio] .p-open-scene .p-ch { position: absolute; }
+html[data-look=patio] .p-open-scene .p-ch > svg { filter: drop-shadow(1.5px 2.5px 1.5px rgba(28,40,52,.3)); }
+html[data-look=patio] .p-open-scene .s0 { left: 26px; top: 0; }
+html[data-look=patio] .p-open-scene .s1 { left: 52px; top: 26px; }
+html[data-look=patio] .p-open-scene .s2 { left: 26px; top: 52px; }
+html[data-look=patio] .p-open-scene .s3 { left: 0; top: 26px; }
+html[data-look=patio] .p-open-scene .p-ch.empty::before { inset: -6%; border-width: 1.8px; }
+html[data-look=patio] .p-open-scene .p-ch.empty::after { display: none; }
+html[data-look=patio] .p-open-scene .p-av { border-width: 1.5px; }
+html[data-look=patio] .p-open-scene .p-plus { box-shadow: 0 1.5px 0 rgba(0,0,0,.2); padding-bottom: 1px; }
+html[data-look=patio] .p-open-scene .p-pers::before { box-shadow: inset 0 -2px 2px rgba(0,0,0,.14), 1px 2px 2px rgba(0,0,0,.25); }
+
+/* Friends: an ivory card under a wooden rail. */
+html[data-look=patio] .card.friends-card { padding: 0 0 4px; border-radius: 18px; overflow: hidden; }
+html[data-look=patio] .friends-hero { padding: 12px 13px 11px; border-bottom: 0; background: var(--p-wood-bg); box-shadow: var(--p-wood-sh); }
+html[data-look=patio] .friends-hero-icon { background: rgba(60,28,8,.3); border: 0; color: #fff3c4; }
+html[data-look=patio] .friends-hero h3 { font: 800 1.32rem/1.05 var(--p-num); color: #fff8e6; text-shadow: 0 2px 0 rgba(60,28,8,.45); }
+html[data-look=patio] .friends-hero p { color: #ffeecb; font: 800 .8rem/1.2 var(--p-label); }
+html[data-look=patio] .friends-hero p strong { color: #fff; }
+html[data-look=patio] .friends-add-trigger {
+  padding-top: 3px; background: var(--p-go-bg); color: #fff; font: 800 .92rem/1 var(--p-num); text-shadow: 0 1px 0 rgba(0,0,0,.22);
+  box-shadow: 0 3px 0 var(--p-goD), inset 0 2px 0 rgba(255,255,255,.35);
+}
+html[data-look=patio] .friends-add-trigger:active { box-shadow: 0 1px 0 var(--p-goD), inset 0 2px 0 rgba(255,255,255,.35); }
+html[data-look=patio] .friends-add-panel { background: #f3e7c9; border-bottom: 1.5px solid #dccba0; }
+html[data-look=patio] .friends-add-form label { color: var(--p-ink); font-family: var(--p-label); }
+html[data-look=patio] .friends-group-head h4, html[data-look=patio] .friends-group-head span { color: var(--p-soft); font-family: var(--p-label); }
+html[data-look=patio] .friends-card .friend-row { background: #fffaf0; border: 1.5px solid #e2d3ac; }
+html[data-look=patio] .friends-card .friend-row:last-of-type { border-bottom: 1.5px solid #e2d3ac; }
+html[data-look=patio] .friends-card .friend-row.friend-item.online { border-color: #86d3a8; background: linear-gradient(90deg, #e1f5e8, #fffaf0 58%); }
+html[data-look=patio] .friends-card .friend-row.friend-item.playing { border-color: #e9c46a; background: linear-gradient(90deg, #fdf0c8, #fffaf0 58%); }
+html[data-look=patio] .friends-card .friend-row.friend-item.offline { opacity: 1; }
+html[data-look=patio] .friends-card .friend-main b { color: var(--p-ink); font: 800 1.02rem/1.35 var(--p-num); }
+html[data-look=patio] .friends-card .friend-main > small, html[data-look=patio] .friends-card .friend-level { color: var(--p-soft); font-family: var(--p-label); font-weight: 800; }
+html[data-look=patio] .friends-card .friend-where.online { color: #17804a; }
+html[data-look=patio] .friends-card .friend-where.playing { color: #8a5200; }
+html[data-look=patio] .friends-card .friend-where::before { background: #b5a98f; }
+html[data-look=patio] .friends-card .friend-where.online::before { background: var(--p-go); }
+html[data-look=patio] .friends-card .friend-where.playing::before { background: var(--p-gold); }
+html[data-look=patio] .friends-card .friend-face { border-color: #d8c8a0; }
+html[data-look=patio] .friends-card .friend-face.online { border-color: var(--p-go); }
+html[data-look=patio] .friends-card .friend-face.playing { border-color: var(--p-gold); }
+html[data-look=patio] .friends-card .online-dot { background: var(--p-go); border-color: #fffaf0; }
+html[data-look=patio] .friend-open:active .friend-main b { color: #8a5200; }
+html[data-look=patio] .friends-requests { background: #fdeeb6; border: 1.5px solid #e9c46a; }
+html[data-look=patio] .friends-requests .friends-group-head h4, html[data-look=patio] .friends-requests .friends-group-head span { color: #7a5200; }
+html[data-look=patio] .friends-card .friends-requests .friend-row { background: #fffaf0; }
+html[data-look=patio] .friends-card .friend-row.request { border-color: #e9c46a; }
+html[data-look=patio] .friends-card .friend-row.pending { opacity: 1; border-color: #e2d3ac; }
+html[data-look=patio] .friends-card .friends-empty { border: 2px dashed #d5c493; background: #fffaf0; }
+html[data-look=patio] .friends-empty-icon { background: #fdeeb6; border-color: #e9c46a; color: #8a5200; }
+html[data-look=patio] .friends-empty b { color: var(--p-ink); font: 800 1.12rem/1.15 var(--p-num); }
+html[data-look=patio] .friends-empty p { color: var(--p-soft); font-family: var(--p-label); }
+/* The friend code is chalked on a small slate. */
+html[data-look=patio] .friends-connect {
+  --text: var(--p-chalk); color: var(--p-chalk); background: var(--p-slate-bg); border: 4px solid var(--p-w2); border-radius: 14px; box-shadow: var(--p-slate-sh);
+}
+html[data-look=patio] .friends-card .friend-code span { color: rgba(245,242,231,.8); font-family: var(--p-label); font-weight: 800; }
+html[data-look=patio] .friends-card .friend-code b { color: var(--p-chalkY); font: 400 1.6rem/1 var(--p-chalkfont); letter-spacing: .14em; }
+html[data-look=patio] .friends-push { background: #fffaf0; border: 1.5px solid #e2d3ac; }
+html[data-look=patio] .friends-push > span { color: var(--p-ink); }
+html[data-look=patio] .friends-edit { align-self: flex-end; margin: 10px 14px 0; padding: 6px 11px 3px; font-size: .82rem; box-shadow: 0 2px 0 var(--p-ivE), inset 0 2px 0 #fff; }
+html[data-look=patio] .invite-state.ok { color: #8be8b4; }
+html[data-look=patio] .friends-card .invite-state.ok, html[data-look=patio] .friends-card .friend-badge { color: #156b40; }
+html[data-look=patio] .invite-state.no { color: var(--p-chalkR); }
+html[data-look=patio] .friends-card .invite-state.no { color: #a82f27; }
+html[data-look=patio] .friend-badge { color: #8be8b4; }
+html[data-look=patio] .sheet .friend-row { border-bottom-color: rgba(245,242,231,.12); }
+
+/* ---------- Ranking ---------- */
+html[data-look=patio] .rank-list { gap: 8px; }
+html[data-look=patio] .rank-list li {
+  padding: 7px 13px 5px 8px; border: 0; border-radius: 14px; color: var(--p-ink);
+  background: var(--p-iv-bg); box-shadow: 0 3px 0 var(--p-ivE), inset 0 2px 0 #fff, var(--p-castS);
+}
+html[data-look=patio] .rank-list li.me { background: linear-gradient(#fff6d6, #fbe3a0); box-shadow: 0 3px 0 var(--p-goldD), inset 0 0 0 2.5px var(--p-gold), var(--p-castS); }
+html[data-look=patio] .rank-pos { font: 800 1.15rem/1 var(--p-num); color: var(--p-soft); }
+html[data-look=patio] .rank-list li.top .rank-pos { font-size: 1.5rem; }
+html[data-look=patio] .rank-list .avatar { border-color: #fff; box-shadow: 0 0 0 2px var(--p-ivE); }
+html[data-look=patio] .rank-name { font: 800 1.04rem/1.15 var(--p-num); gap: 1px; overflow-wrap: anywhere; }
+html[data-look=patio] .rank-value { font: 800 1.2rem/1 var(--p-num); color: var(--p-ink); white-space: nowrap; }
+html[data-look=patio] .level-badge { color: var(--muted); font-family: var(--p-label); font-weight: 800; }
+html[data-look=patio] .level-badge b { background: var(--p-slate); color: var(--p-chalkY); font-family: var(--p-num); padding-top: 2px; }
+html[data-look=patio] :is(.sheet, .p-slate, .table-settings) .level-badge b { background: var(--p-gold); color: #3d2900; }
+
+/* ---------- Perfil ---------- */
+html[data-look=patio] .profile-page { gap: 10px; }
+/* The player, sitting in their own chair. */
+html[data-look=patio] .p-prof-seat { --cw: 148px; margin: 0 0 -4px; }
+html[data-look=patio] .p-prof-seat .photo-pick {
+  position: absolute; left: 50%; top: 57%; width: 60%; height: 60%; margin: 0; transform: translate(-50%, -50%);
+  border: 3px solid #fff; border-radius: 50%; background: none; box-shadow: 0 3px 6px rgba(0,0,0,.32); overflow: visible;
+}
+html[data-look=patio] .p-prof-seat .photo-pick .avatar-face { inset: 0; border-radius: 50%; font-size: 2.5rem; }
+html[data-look=patio] .p-prof-seat .avatar-star { top: -9px; right: -12px; }
+html[data-look=patio] .p-prof-seat .photo-cam { right: -8px; bottom: -6px; }
+html[data-look=patio] .photo-actions { gap: 8px; margin: 0; }
+html[data-look=patio] .photo-actions .link-btn { padding: 6px 11px 3px; font-size: .82rem; box-shadow: 0 2px 0 var(--p-ivE), inset 0 2px 0 #fff, var(--p-castS); }
+html[data-look=patio] .profile-page .tab-title { padding: 5px 24px 1px; border-radius: 16px; font-size: 1.9rem; }
+html[data-look=patio] .p-prof-row { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 8px 10px; }
+html[data-look=patio] .player-code {
+  margin: 0; padding: 6px 12px 3px; border: 3px solid var(--p-w2); border-radius: 11px; background: var(--p-slate);
+  color: var(--p-chalkY); font: 400 1.2rem/1 var(--p-chalkfont); letter-spacing: .12em; box-shadow: var(--p-castS);
+}
+html[data-look=patio] .sheet .player-code { box-shadow: none; align-self: center; }
+html[data-look=patio] .p-prof-level { display: flex; flex-direction: column; gap: 5px; width: 100%; max-width: 420px; padding: 10px 14px 8px; }
+html[data-look=patio] .p-prof-level .level-badge.big { align-self: flex-start; font: 800 1.12rem/1.1 var(--p-num); color: var(--p-ink); }
+html[data-look=patio] .p-prof-level .level-badge.big b { font-size: 1rem; padding: 3px 9px 1px; }
+html[data-look=patio] .xp-bar { background: rgba(120,96,52,.22); }
+html[data-look=patio] .xp-bar span { background: linear-gradient(#ffd866, var(--p-gold)); }
+html[data-look=patio] :is(.sheet, .p-slate) .xp-bar { background: rgba(245,242,231,.16); }
+html[data-look=patio] .p-prof-level .xp-bar.wide { max-width: none; height: 12px; border-radius: 6px; box-shadow: inset 0 1px 2px rgba(0,0,0,.2); }
+html[data-look=patio] .p-prof-level .xp-bar span { border-radius: 6px; }
+html[data-look=patio] .p-prof-level .fine { align-self: flex-end; }
+/* «Mis números», in chalk. */
+html[data-look=patio] .p-prof-stats { width: 100%; max-width: 420px; padding: 8px 8px 12px; }
+html[data-look=patio] .p-prof-stats .section-title { margin: 0 0 8px; padding: 0; background: none; box-shadow: none; text-align: center; font: 400 1.55rem/1.1 var(--p-chalkfont); color: var(--p-chalkY); text-transform: none; letter-spacing: .03em; }
+html[data-look=patio] .p-prof-stats .stat-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px 4px; margin: 0; }
+html[data-look=patio] .p-prof-stats .stat-grid div { padding: 0; background: none; gap: 3px; }
+html[data-look=patio] .p-prof-stats .stat-grid b { font: 400 2rem/1 var(--p-chalkfont); color: var(--p-chalk); white-space: nowrap; }
+html[data-look=patio] .p-prof-stats .stat-grid div { min-width: 0; }
+@media (max-width: 380px) { html[data-look=patio] .p-prof-stats .stat-grid b { font-size: 1.7rem; } }
+html[data-look=patio] .p-prof-stats .stat-grid small { font: 800 .74rem/1.2 var(--p-label); color: rgba(245,242,231,.82); text-align: center; }
+html[data-look=patio] .stat-grid b { font-family: var(--p-num); }
+html[data-look=patio] .stat-grid small { font-family: var(--p-label); font-weight: 800; }
+/* A player's tournaments, and the table looks they own. */
+html[data-look=patio] .th-row {
+  --muted: var(--p-soft); border: 0; border-radius: 14px; color: var(--p-ink);
+  background: var(--p-iv-bg); box-shadow: 0 3px 0 var(--p-ivE), inset 0 2px 0 #fff, var(--p-castS);
+}
+html[data-look=patio] .th-main b { font: 800 1rem/1.4 var(--p-num); }
+html[data-look=patio] .th-main small { font-family: var(--p-label); font-weight: 800; }
+html[data-look=patio] .th-place { color: var(--p-soft) !important; }
+html[data-look=patio] .th-place.champion { color: #8a5200 !important; }
+html[data-look=patio] .look-picker h4 { color: var(--p-soft); font-family: var(--p-label); }
+html[data-look=patio] .look-swatch { border-color: #e2d3ac; background: #fffaf0; color: var(--p-ink); font-family: var(--p-label); font-weight: 800; }
+html[data-look=patio] .look-swatch.on { border-color: var(--p-go); background: #e1f5e8; }
+html[data-look=patio] .look-lock { background: var(--p-slate); border: 0; color: var(--p-chalkY); font-family: var(--p-num); padding: 3px 7px 1px; }
+html[data-look=patio] .sheet .look-swatch { border-color: rgba(245,242,231,.16); background: rgba(255,255,255,.06); color: var(--p-chalk); }
+html[data-look=patio] .sheet .look-swatch.on { border-color: var(--p-chalkY); background: rgba(255,224,125,.14); }
+html[data-look=patio] .guest-card {
+  --text: var(--p-ink); --muted: var(--p-soft); color: var(--p-ink); border: 0; border-radius: 16px;
+  background: linear-gradient(#fff6d6, #fbe3a0); box-shadow: 0 4px 0 var(--p-goldD), inset 0 0 0 2.5px var(--p-gold), var(--p-castS);
+}
+html[data-look=patio] .guest-card strong { font: 800 1.05rem/1.2 var(--p-num); }
+html[data-look=patio] .profile-titles span { background: rgba(255,224,125,.14); border-color: rgba(255,224,125,.4); color: var(--p-chalkY); font-family: var(--p-label); }
+html[data-look=patio] .last-seen { font-family: var(--p-label); font-weight: 800; }
+
+/* ---------- tournaments ---------- */
+html[data-look=patio] .tour-section { margin-top: 2px; padding-top: 0; border-top: 0; gap: 9px; }
+html[data-look=patio] .tour-list { gap: 8px; margin-top: 0; }
+html[data-look=patio] .tour-row {
+  --muted: var(--p-soft); padding: 9px 12px 7px; border: 0; border-radius: 14px; color: var(--p-ink);
+  background: var(--p-iv-bg); box-shadow: 0 3px 0 var(--p-ivE), inset 0 2px 0 #fff, var(--p-castS);
+}
+html[data-look=patio] .tour-row:active { transform: translateY(2px); box-shadow: 0 1px 0 var(--p-ivE), inset 0 2px 0 #fff; }
+html[data-look=patio] .tour-row .tr-name { font: 800 1.03rem/1.2 var(--p-num); }
+html[data-look=patio] .tour-row .tr-meta { color: var(--p-soft); font: 800 .8rem/1.3 var(--p-label); }
+html[data-look=patio] .tour-row.official { background: linear-gradient(#fff6d6, #fbe3a0); border: 0; box-shadow: 0 3px 0 var(--p-goldD), inset 0 0 0 2px var(--p-gold), var(--p-castS); }
+html[data-look=patio] .tr-badge { background: var(--p-slate); color: var(--p-chalkY); font-family: var(--p-num); }
+html[data-look=patio] .phase-chip { font-family: var(--p-num); font-weight: 800; }
+html[data-look=patio] .phase-chip.lobby { background: #dcebff !important; color: #1f56a8; }
+html[data-look=patio] .phase-chip.playing { background: #dcf5e6 !important; color: #156b40; }
+html[data-look=patio] .phase-chip.finished { background: #fdeeb6 !important; color: #7a5200; }
+html[data-look=patio] .phase-chip.cancelled { background: #ffe4e0 !important; color: #a82f27; }
+/* The tournament's own page: its name on a slate, the rest on cards. */
+html[data-look=patio] .lobby-title:not(.p-slate) {
+  --text: var(--p-chalk); --muted: rgba(245,242,231,.76); --us: var(--p-chalkY); --them: var(--p-chalkR); color: var(--p-chalk);
+  padding: 9px 12px 11px; border: 6px solid var(--p-w2); border-radius: 16px; background: var(--p-slate-bg); box-shadow: var(--p-slate-sh), var(--p-cast);
+}
+html[data-look=patio] .lobby-title:not(.p-slate) h2 { margin: 0; color: var(--p-chalkY); overflow-wrap: anywhere; }
+html[data-look=patio] .lobby-title .rule-chips span { background: rgba(255,255,255,.1); color: var(--p-chalk); font: 800 .78rem/1.3 var(--p-label); padding: 4px 10px 2px; }
+html[data-look=patio] .lobby-title .phase-chip.lobby { background: rgba(156,203,255,.2) !important; color: var(--p-chalkB); }
+html[data-look=patio] .lobby-title .phase-chip.playing { background: rgba(139,232,180,.18) !important; color: #8be8b4; }
+html[data-look=patio] .lobby-title .phase-chip.finished { background: rgba(255,224,125,.18) !important; color: var(--p-chalkY); }
+html[data-look=patio] .lobby-title .phase-chip.cancelled { background: rgba(255,161,151,.18) !important; color: var(--p-chalkR); }
+html[data-look=patio] .tour-official { color: var(--p-chalkY); font-family: var(--p-label); }
+html[data-look=patio] .tour-admin-note { color: var(--p-chalkB); }
+html[data-look=patio] .tour-desc {
+  --text: var(--p-ink); color: var(--p-ink); background: var(--p-iv-bg); border-left: 4px solid var(--p-gold); border-radius: 14px;
+  box-shadow: 0 3px 0 var(--p-ivE), var(--p-castS); font-family: var(--p-label);
+}
+html[data-look=patio] .real-prize { color: var(--p-ink); border: 0; background: linear-gradient(#edfaf1, #d3f0de); box-shadow: 0 4px 0 var(--p-goD), inset 0 0 0 2.5px var(--p-go), var(--p-castS); }
+html[data-look=patio] .rp-body small { color: #156b40; }
+html[data-look=patio] .rp-body b { font-family: var(--p-num); }
+html[data-look=patio] :is(.tour-pot, .tour-me) {
+  --text: var(--p-ink); --muted: var(--p-soft); --us: #96600a; color: var(--p-soft); border: 0; border-radius: 16px;
+  background: var(--p-iv-bg); box-shadow: 0 4px 0 var(--p-ivE), inset 0 2px 0 #fff, var(--p-castS);
+}
+html[data-look=patio] .tour-pot b { font: 800 1.55rem/1 var(--p-num); color: #96600a; }
+html[data-look=patio] .tour-pot span, html[data-look=patio] .tour-pot small { font-family: var(--p-label); font-weight: 800; }
+html[data-look=patio] .tour-pot .tour-prize-line { color: #7a5200; }
+html[data-look=patio] .tour-me strong { color: var(--p-ink); font: 800 1.1rem/1.2 var(--p-num); }
+html[data-look=patio] .tour-me.ready { background: linear-gradient(#fff6d6, #fbe3a0); border: 0; box-shadow: 0 4px 0 var(--p-goldD), inset 0 0 0 2.5px var(--p-gold), var(--p-castS); }
+html[data-look=patio] .tour-me.live { background: linear-gradient(#edfaf1, #d3f0de); border: 0; box-shadow: 0 4px 0 var(--p-goD), inset 0 0 0 2.5px var(--p-go), var(--p-castS); }
+html[data-look=patio] .ready-secs { font-family: var(--p-num); }
+html[data-look=patio] .tour-clock.open { border: 0; background: linear-gradient(#fff6d6, #fbe3a0); box-shadow: 0 4px 0 var(--p-goldD), inset 0 0 0 2.5px var(--p-gold), var(--p-castS); }
+html[data-look=patio] .tc-when b { font: 800 1.05rem/1.2 var(--p-num); }
+html[data-look=patio] .tc-done { color: #156b40; }
+html[data-look=patio] .te-row { background: #fffaf0; border: 1.5px solid #e2d3ac; }
+html[data-look=patio] .te-row.mine { box-shadow: inset 4px 0 0 var(--p-gold); }
+html[data-look=patio] .te-name { font: 800 .98rem/1.2 var(--p-num); }
+html[data-look=patio] .te-open { color: #1f56a8; }
+html[data-look=patio] .te-kick { background: #ffe4e0; color: #a82f27; }
+html[data-look=patio] .te-xp { color: #8a5200; }
+html[data-look=patio] .te-head b { font-family: var(--p-num); }
+html[data-look=patio] .tour-check { font-family: var(--p-label); }
+html[data-look=patio] .tour-check input { accent-color: var(--p-go); }
+/* The bracket: one ivory tag per match. */
+html[data-look=patio] .br-round h4 { align-self: center; margin: 0 0 2px; font-size: .84rem; }
+html[data-look=patio] .br-match { --muted: var(--p-soft); border: 0; border-radius: 12px; color: var(--p-ink); background: var(--p-iv-bg); box-shadow: 0 3px 0 var(--p-ivE), inset 0 2px 0 #fff, var(--p-castS); }
+html[data-look=patio] .br-match.mine { box-shadow: 0 3px 0 var(--p-goldD), inset 0 0 0 2.5px var(--p-gold), var(--p-castS); }
+html[data-look=patio] .br-match.playing { box-shadow: 0 3px 0 var(--p-goD), inset 0 0 0 2.5px var(--p-go), var(--p-castS); }
+html[data-look=patio] .br-side { font: 800 .88rem/1.2 var(--p-num); }
+html[data-look=patio] .br-side + .br-side { border-top-color: #e2d3ac; }
+html[data-look=patio] .br-side.won, html[data-look=patio] .br-side.won b { color: #156b40; }
+html[data-look=patio] .br-side.lost { color: #a39a86; text-decoration-color: rgba(42,33,24,.3); }
+html[data-look=patio] .br-side.me span::after { color: var(--p-goldD); }
+html[data-look=patio] .br-side.empty { color: #a39a86; }
+html[data-look=patio] .br-status { color: var(--p-soft); font-family: var(--p-label); font-weight: 800; }
+html[data-look=patio] .br-match.playing .br-status { color: #156b40; }
+/* The podium is a slate. */
+html[data-look=patio] :is(.tour-podium, .tour-champion) {
+  --text: var(--p-chalk); --muted: rgba(245,242,231,.76); --us: var(--p-chalkY); color: var(--p-chalk);
+  border: 6px solid var(--p-w2); border-radius: 16px; background: var(--p-slate-bg); box-shadow: var(--p-slate-sh), var(--p-cast);
+}
+html[data-look=patio] :is(.tour-podium, .tour-champion) .champ-name { font: 400 2rem/1.05 var(--p-chalkfont); color: var(--p-chalk); }
+html[data-look=patio] .tour-podium .podium-label { color: var(--p-chalkY); font-family: var(--p-label); }
+html[data-look=patio] .podium-row { background: rgba(255,255,255,.07); border-color: rgba(245,242,231,.12); }
+html[data-look=patio] .podium-row b { color: var(--p-chalk); font-family: var(--p-num); }
+html[data-look=patio] .podium-row small { color: rgba(245,242,231,.76); }
+html[data-look=patio] .champion-card { font-family: var(--p-label); }
+html[data-look=patio] .final-trophy {
+  align-self: center; padding: 8px 18px 6px; border-radius: 16px; color: var(--p-ink); background: var(--p-iv-bg);
+  box-shadow: 0 4px 0 var(--p-ivE), inset 0 2px 0 #fff, var(--p-castS);
+}
+html[data-look=patio] .final-trophy b { color: #8a5200; font: 800 1.05rem/1.2 var(--p-num); }
+html[data-look=patio] .final-trophy.second b { color: #4c5a66; }
+html[data-look=patio] .final-trophy small { color: var(--p-soft); }
+/* A prize waiting on Inicio. */
+html[data-look=patio] .prize-banner { font-family: var(--p-num); box-shadow: 0 3px 0 var(--p-goD), var(--p-castS); }
+/* Featured tournaments on Inicio: tickets on the question's line. */
+html[data-look=patio] .p-askrow { display: flex; flex-direction: column; align-items: center; min-width: 0; }
+html[data-look=patio] .p-askrow > .event-medals { position: static; width: auto; max-width: 100%; min-width: 0; flex-direction: row; justify-content: center; gap: 7px; margin-bottom: 1px; }
+html[data-look=patio] .p-askrow > .event-medals + .p-ask { display: none; }
+html[data-look=patio] .p-askrow .event-medal {
+  flex: 0 1 auto; flex-direction: row; align-items: center; gap: 5px; width: auto; min-width: 0; padding: 2px 10px 1px 3px; border-radius: 99px;
+  color: #3d2900; background: linear-gradient(#ffe58c, #f3b82f); box-shadow: 0 3px 0 var(--p-goldD), inset 0 1.5px 0 rgba(255,255,255,.6);
+  font: 800 .8rem/1.1 var(--p-num); white-space: nowrap;
+}
+html[data-look=patio] .p-askrow .event-medal.official { box-shadow: 0 3px 0 var(--p-goldD), inset 0 1.5px 0 rgba(255,255,255,.6), 0 0 0 2px #fff; }
+html[data-look=patio] .p-askrow .event-medal:active { transform: translateY(2px); box-shadow: 0 1px 0 var(--p-goldD); }
+html[data-look=patio] .p-askrow .em-ring { width: 24px; height: 24px; flex: none; border: 1.5px solid #fff; background: #fff6d6; box-shadow: none; animation: none; }
+html[data-look=patio] .p-askrow .em-ring .trophy-cup { width: 17px; height: 17px; filter: none; }
+html[data-look=patio] .p-askrow .em-ring::before, html[data-look=patio] .p-askrow .em-ring::after { display: none; }
+html[data-look=patio] .p-askrow .em-ribbon { position: static; transform: none; margin: 0; padding: 0; background: none; box-shadow: none; border: 0; color: inherit; font: inherit; line-height: 1.5; letter-spacing: 0; overflow: visible; height: auto; }
+html[data-look=patio] .p-askrow .em-ribbon::before, html[data-look=patio] .p-askrow .em-ribbon::after { display: none; }
+html[data-look=patio] .p-askrow .event-medal:not(:only-child) .em-ribbon { display: none; }
+html[data-look=patio] .p-askrow .em-when { position: static; display: inline-flex; gap: 4px; margin: 0; padding: 0; background: none; box-shadow: none; border: 0; color: inherit; font: inherit; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+html[data-look=patio] .p-askrow .em-when b, html[data-look=patio] .p-askrow .em-when span { font: inherit; color: inherit; }
+html[data-look=patio] .p-askrow .em-prize {
+  position: static; order: 3; transform: none; margin: 0; padding: 2px 7px 0; border: 0; border-radius: 99px; background: var(--p-slate); color: var(--p-chalkY);
+  font: 800 .74rem/1.25 var(--p-num); box-shadow: none;
+}
+html[data-look=patio] .p-askrow .em-prize.real { background: #156b40; color: #fff; }
+/* Two tickets on a narrow phone: the little cup steps out so the day and the prize both fit. */
+@media (max-width: 350px) {
+  html[data-look=patio] .p-askrow .event-medal:not(:only-child) { padding-left: 9px; font-size: .76rem; }
+  html[data-look=patio] .p-askrow .event-medal:not(:only-child) .em-ring { display: none; }
+  html[data-look=patio] .p-askrow .event-medal:not(:only-child) .em-prize { font-size: .7rem; padding-inline: 6px; }
+}
+
+/* ---------- the inbox and private chats ---------- */
+html[data-look=patio] .inbox-sheet { background: var(--p-slate-bg); }
+html[data-look=patio] .inbox-head h2 { font: 400 1.8rem/1 var(--p-chalkfont); color: var(--p-chalkY); text-align: left; }
+html[data-look=patio] .inbox-head p { color: rgba(245,242,231,.76); font-family: var(--p-label); font-weight: 800; }
+html[data-look=patio] .inbox-tabs button { border: 0; background: rgba(255,255,255,.08); color: var(--p-chalk); font: 800 .78rem/1.1 var(--p-num); padding-top: 9px; }
+html[data-look=patio] .inbox-tabs button.on { background: var(--p-go-bg); color: #fff; border: 0; box-shadow: 0 2px 0 var(--p-goD), inset 0 1.5px 0 rgba(255,255,255,.35); }
+html[data-look=patio] .inbox-tabs b { background: var(--p-red); font-family: var(--p-num); }
+html[data-look=patio] .inbox-group h3 { color: var(--p-chalkY); font: 800 .78rem/1.2 var(--p-label); }
+html[data-look=patio] .inbox-card { background: rgba(255,255,255,.07); border-color: rgba(245,242,231,.12); }
+html[data-look=patio] .inbox-card.reward { border-color: rgba(255,224,125,.4); }
+html[data-look=patio] .inbox-conversation { border-color: rgba(139,232,180,.26); }
+html[data-look=patio] .inbox-conversation:active { background: rgba(255,255,255,.13); }
+html[data-look=patio] .inbox-copy b { font: 800 1rem/1.4 var(--p-num); }
+html[data-look=patio] .inbox-copy small { color: rgba(245,242,231,.78); font-family: var(--p-label); font-weight: 800; }
+html[data-look=patio] .inbox-copy em { color: var(--p-chalkY); font-family: var(--p-num); }
+html[data-look=patio] .inbox-avatar, html[data-look=patio] .inbox-kind { background: #3c4a46; border-color: #8be8b4; }
+html[data-look=patio] .inbox-kind.tour, html[data-look=patio] .inbox-kind.reward { border-color: var(--p-gold); background: #5a4514; }
+html[data-look=patio] .inbox-online { background: #8be8b4; box-shadow: 0 0 0 2px #25302d; }
+html[data-look=patio] .inbox-unread { background: var(--p-red); font-family: var(--p-num); }
+html[data-look=patio] .inbox-chat-arrow { color: #8be8b4; }
+html[data-look=patio] .inbox-accept { background: var(--p-go-bg); box-shadow: 0 2px 0 var(--p-goD), inset 0 1.5px 0 rgba(255,255,255,.35); font: 800 .82rem/1 var(--p-num); padding-top: 2px; }
+html[data-look=patio] .inbox-decline { background: rgba(255,255,255,.12); }
+html[data-look=patio] .inbox-empty { color: rgba(245,242,231,.78); }
+html[data-look=patio] .inbox-empty span { background: var(--p-go); color: #fff; }
+html[data-look=patio] .direct-chat-head small { color: rgba(245,242,231,.72); }
+html[data-look=patio] .direct-chat-head small.online { color: #8be8b4; }
+html[data-look=patio] .direct-chat-head b { font: 800 1.05rem/1.2 var(--p-num); }
+html[data-look=patio] .direct-chat-messages { background: rgba(0,0,0,.16); border-radius: 12px; }
+html[data-look=patio] .direct-bubble { background: #3c4a46; font-family: var(--p-label); font-weight: 700; }
+html[data-look=patio] .direct-bubble.mine { background: #cdeed9; color: #12301f; }
+html[data-look=patio] .direct-chat-form input { background: #fff; color: var(--p-ink); border: 0; box-shadow: inset 0 2px 4px rgba(28,40,52,.22); font-family: var(--p-label); font-weight: 700; color-scheme: light; }
+html[data-look=patio] .direct-chat-form input::placeholder { color: #a99d86; }
+html[data-look=patio] .direct-chat-form button { background: var(--p-go-bg); color: #fff; box-shadow: 0 3px 0 var(--p-goD), inset 0 2px 0 rgba(255,255,255,.35); }
+
+/* ---------- missions, chests ---------- */
+html[data-look=patio] .mission { background: rgba(255,255,255,.07); border-color: rgba(245,242,231,.12); }
+html[data-look=patio] .mission.ready { border-color: var(--p-chalkY); background: rgba(255,224,125,.12); }
+html[data-look=patio] .mission-main b, html[data-look=patio] .inbox-sheet .inbox-copy b { font: 800 1rem/1.45 var(--p-num); }
+html[data-look=patio] .mission-main small { color: rgba(245,242,231,.78); font-family: var(--p-label); font-weight: 800; }
+html[data-look=patio] .mission-bar { background: rgba(245,242,231,.16); }
+html[data-look=patio] .mission-bar span, html[data-look=patio] .mission-bar i { background: linear-gradient(#ffd866, var(--p-gold)); }
+html[data-look=patio] .mission.claimed .mission-bar span, html[data-look=patio] .mission.claimed .mission-bar i { background: var(--p-go); }
+html[data-look=patio] .mission-done { color: #8be8b4; }
+html[data-look=patio] .chest-sheet h2 { font-family: var(--p-chalkfont); }
+html[data-look=patio] .chest-timer { font-family: var(--p-num); color: var(--p-chalkY); }
+html[data-look=patio] .reveal-backdrop { background: radial-gradient(120% 80% at 50% 30%, #3a4a45, #1b2321 75%); }
+html[data-look=patio] .reveal-title { font: 400 2.4rem/1.05 var(--p-chalkfont); color: var(--p-chalkY); }
+html[data-look=patio] .loot { background: var(--p-iv-bg); border: 0; border-radius: 16px; color: var(--p-ink); box-shadow: 0 4px 0 var(--p-ivE), inset 0 2px 0 #fff; }
+html[data-look=patio] .loot b { font: 800 1.6rem/1 var(--p-num); color: var(--p-ink); }
+
+/* ---------- watching, the spectators' chat, sharing and the broadcast view ---------- */
+html[data-look=patio] .watch-bar { font-family: var(--p-num); }
+/* The table's slate needs the room, so a spectator's way out is the same round button a player has. */
+html[data-look=patio] .table-redesign.table-focus .table-top-exit.watch-exit { width: 44px; min-width: 0; padding: 0; gap: 0; border-radius: 50%; }
+html[data-look=patio] .table-redesign.table-focus .table-top-exit.watch-exit > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+html[data-look=patio] :is(.spectator-chat-dock, .spectator-chat-preview) {
+  --text: var(--p-chalk); --muted: rgba(245,242,231,.76); --us: var(--p-chalkY); color: var(--p-chalk);
+  background: var(--p-slate-bg); border: 4px solid var(--p-w2); box-shadow: var(--p-slate-sh), var(--p-castS);
+}
+html[data-look=patio] .cast-setup h2 {
+  align-self: center; margin: 0; padding: 7px 18px 4px; border-radius: 14px; background: var(--p-iv-bg);
+  box-shadow: 0 4px 0 var(--p-ivE), inset 0 2px 0 #fff, var(--p-castS); font: 800 1.3rem/1.15 var(--p-num); color: var(--p-ink); text-align: center;
+}
+html[data-look=patio] .cast-setup .cast-tips, html[data-look=patio] .cast-setup .setting-row, html[data-look=patio] .cast-card {
+  --text: var(--p-ink); --muted: var(--p-soft); color: var(--p-ink); border: 0; border-radius: 16px; padding: 12px 14px 10px 30px;
+  background: var(--p-iv-bg); box-shadow: 0 4px 0 var(--p-ivE), inset 0 2px 0 #fff, var(--p-castS); font-family: var(--p-label);
+}
+html[data-look=patio] .cast-setup .setting-row, html[data-look=patio] .cast-card { padding-left: 14px; }
+html[data-look=patio] .cast-setup .setting-row > span, html[data-look=patio] .cast-setup .setting-row b { color: var(--p-ink); }
+html[data-look=patio] .cast-setup .setting-row small { color: var(--p-soft); }
+/* The stream itself: the patio's floor instead of a dark page. */
+html[data-look=patio] .broadcast-stage { background: var(--p-floor); background-color: #e9e2d0; }
+html[data-look=patio] .broadcast-sponsor, html[data-look=patio] .cast-banner { font-family: var(--p-label); }
+
+/* ---------- the admin's sponsor list: only made readable ---------- */
+html[data-look=patio] .sp-card { --text: var(--p-ink); --muted: var(--p-soft); color: var(--p-ink); border: 0; border-radius: 16px; background: var(--p-iv-bg); box-shadow: 0 4px 0 var(--p-ivE), inset 0 2px 0 #fff, var(--p-castS); }
+html[data-look=patio] .sp-stats div { background: #f3e7c9; }
+html[data-look=patio] .sp-status.live { background: #dcf5e6; color: #156b40; }
+html[data-look=patio] .sp-status.scheduled { background: #dcebff; color: #1f56a8; }
+html[data-look=patio] .sp-status.paused, html[data-look=patio] .sp-status.done { background: #fdeeb6; color: #7a5200; }
+html[data-look=patio] .sp-where, html[data-look=patio] .sp-week, html[data-look=patio] .sp-pkg small { color: var(--p-soft); }
+html[data-look=patio] .sp-link { color: #1f56a8; }
+
+/* ---------- the shared link's countdown, the sponsor's report, the shop (closed for now): readable ---------- */
+html[data-look=patio] .share-closes { align-self: center; padding: 4px 12px 2px; border-radius: 10px; background: rgba(255,250,240,.92); color: #8a5200; font-family: var(--p-num); }
+html[data-look=patio] .spr-brand { color: var(--p-w3); font: 800 1.3rem/1.1 var(--p-num); }
+html[data-look=patio] .spr-kpi { background: var(--p-iv-bg); box-shadow: 0 3px 0 var(--p-ivE), inset 0 2px 0 #fff, var(--p-castS); }
+html[data-look=patio] .spr-kpi b, html[data-look=patio] .spr-title h1 { font-family: var(--p-num); }
+html[data-look=patio] .spr-grid { stroke: rgba(42,33,24,.14); }
+html[data-look=patio] .sp-editor { padding: 14px; border-radius: 18px; background: var(--p-iv-bg); box-shadow: 0 4px 0 var(--p-ivE), inset 0 2px 0 #fff, var(--p-castS); }
+html[data-look=patio] .shop .big-balance { color: var(--p-ink); }
+html[data-look=patio] .free-card { color: var(--p-ink); border: 0; background: var(--p-iv-bg); box-shadow: 0 4px 0 var(--p-ivE), inset 0 2px 0 #fff, var(--p-castS); }
+html[data-look=patio] .free-card b { color: #156b40; font-family: var(--p-num); }
+
+/* =====================================================================
+   El patio en Navidad, on the rest of the game: a red bow on every slate
+   and a string of lucecitas over the tab pages. Decoration only: nothing
+   moves, no number is covered, team colours and fichas stay as they are.
+   ===================================================================== */
+html[data-look=patio] {
+  --p-bow: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 70'%3E%3Cpath d='M50 34L34 66L44 60L48 68ZM50 34L66 66L56 60L52 68Z' fill='%23b81822'/%3E%3Cpath d='M50 32C30 6 4 10 8 30C11 46 34 42 50 32ZM50 32C70 6 96 10 92 30C89 46 66 42 50 32Z' fill='%23e2333c' stroke='%239a121b' stroke-width='2.6' stroke-linejoin='round'/%3E%3Cellipse cx='50' cy='32' rx='8' ry='9' fill='%23d8262f' stroke='%239a121b' stroke-width='2.4'/%3E%3C/svg%3E");
+}
+/* Zero specificity: a slate that is already placed some other way keeps its own position. */
+:where(html[data-look=patio][data-season=navidad]) :where(.p-prof-stats, .p-queue-head, .p-go-slate, .lobby-title, .tour-podium, .scores, .tab-page) { position: relative; }
+html[data-look=patio][data-season=navidad] :is(.p-prof-stats, .p-queue-head, .p-go-slate, .lobby-title, .tour-podium, .table-header .scores)::before {
+  content: ''; position: absolute; left: -12px; top: -13px; z-index: 3; width: 37px; height: 26px; transform: rotate(-20deg); pointer-events: none;
+  background: var(--p-bow) center / contain no-repeat; filter: drop-shadow(1.5px 3px 2px rgba(0,0,0,.3));
+}
+/* On the game's slate the bow has the corner, so a hot streak's chip sits just beside it. */
+html[data-look=patio][data-season=navidad] .table-header .scores::before { left: -11px; top: -12px; width: 31px; height: 22px; }
+html[data-look=patio][data-season=navidad] .table-header .scores:not(.ffa) .score:not(.them) .score-streak { left: 18px; top: -16px; }
+html[data-look=patio][data-season=navidad] .my-table > .p-bow { position: absolute; left: -10px; top: -12px; z-index: 3; width: 34px; height: 24px; transform: rotate(-20deg); pointer-events: none; }
+/* Lucecitas over Mesas, Perfil and Ranking. */
+html[data-look=patio][data-season=navidad] .tab-page::before {
+  content: ''; position: absolute; left: 10px; right: 10px; top: 0; height: 11px; z-index: 0; pointer-events: none;
+  filter: drop-shadow(0 0 3px rgba(255,226,140,.95));
+  background:
+    radial-gradient(circle, #ffd978 0 3px, rgba(255,217,120,0) 3.5px) -21px 50% / 56px 11px round no-repeat,
+    radial-gradient(circle, #ff6b5e 0 3px, rgba(255,107,94,0) 3.5px) -7px 50% / 56px 11px round no-repeat,
+    radial-gradient(circle, #7fe08a 0 3px, rgba(127,224,138,0) 3.5px) 7px 50% / 56px 11px round no-repeat,
+    radial-gradient(circle, #7cc7ff 0 3px, rgba(124,199,255,0) 3.5px) 21px 50% / 56px 11px round no-repeat,
+    linear-gradient(#243038, #243038) 0 50% / 100% 1.2px no-repeat;
+}
+html[data-look=patio][data-season=navidad] .tab-page { padding-top: 20px; }

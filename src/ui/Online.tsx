@@ -1,7 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { AppleLogoIcon } from '@phosphor-icons/react';
 import { PATIO } from '../lib/skin';
-import { Chair, PatioGround, Prop } from './patio';
+import { Chair, ChairArt, PatioGround, Prop, type ChairColor } from './patio';
 import type { Mode, Ruleset } from '../../supabase/functions/_shared/domino.ts';
 import { BONUS_POINTS, botsAllowed, CHIPS, customBotsAllowed, LEAVER_XP, levelFromXp, MODES, REGLAS, TURN_SECONDS, xpForLevel, type CustomSettings } from '../../supabase/functions/_shared/table.ts';
 import { useI18n } from '../i18n';
@@ -9,7 +9,7 @@ import { forgetTable, lastTable } from '../lib/lastTable';
 import { api, ApiError, authReturnUrl, canClaimDaily, needsName, onlineEnabled, reloadProfile, supabase, useAuthProviders, useProfile, useSession, type Profile } from '../lib/supabase';
 import { fitName, NAME_MAX, nextRename, RENAME_DAYS } from '../lib/names';
 import { NameEditor } from './NameEditor';
-import { usePlayerStats } from '../lib/useRoom';
+import { usePlayerStats, type PlayerStats } from '../lib/useRoom';
 import { setAvatar, uploadAvatar } from '../lib/avatar';
 import { Avatar, ChipBalance, LevelBadge, useErrorText } from './common';
 import { useChests } from '../lib/useChests';
@@ -20,7 +20,7 @@ import { PracticeTable } from './PracticeTable';
 import { ShopTab } from './Shop';
 import { FeaturedTournaments, TournamentForm, TournamentScreen, TournamentsSection } from './Tournament';
 import { TournamentHistoryList } from './Trophies';
-import { useTournamentHistory } from '../lib/useTournament';
+import { useTournamentHistory, type TournamentHistoryRow } from '../lib/useTournament';
 import { useMyPrizeClaims } from '../lib/prizes';
 import { PrizeBanner, PrizeClaimSheet } from './Prizes';
 import { DEAD_INVITE, FriendsSection, InviteToast, joinInvitedRoom, LastSeenRow, PushRow, QuickInviteSheet } from './Friends';
@@ -735,8 +735,10 @@ export function CodeSheet({ onClose, onJoined, onTournament }: { onClose: () => 
 
 // ---------- tabs ----------
 
-function TablesTab({ guest, onCustom, onRoom, onCode, tournaments, friends }: {
+export function TablesTab({ guest, onCustom, onRoom, onCode, tournaments, friends, open }: {
   guest: boolean; onCustom: () => void; onRoom: (id: string) => void; onCode: () => void; tournaments: ReactNode; friends?: ReactNode;
+  /** The open tables, already drawn (the preview gallery); the live list otherwise. */
+  open?: ReactNode;
 }) {
   const { t } = useI18n();
   const errText = useErrorText();
@@ -768,34 +770,42 @@ function TablesTab({ guest, onCustom, onRoom, onCode, tournaments, friends }: {
       <button className="btn wa" onClick={shareGame}>📲 {t.shareGame}</button>
       {guest && <p className="fine people-only">🔒 {t.guestFreeOnly}</p>}
       {tournaments}
-      <OpenTables guest={guest} onJoin={joinOpen} />
+      {open ?? <OpenTables guest={guest} onJoin={joinOpen} />}
       {error && <p className="error">{error}</p>}
     </div>
   );
 }
 
-function ProfileTab({ profile, guest, onLinkGoogle, onTournament }: {
+export function ProfileTab({ profile, guest, onLinkGoogle, onTournament, sample }: {
   profile: Profile; guest: boolean; onLinkGoogle: () => void; onTournament?: (id: string) => void;
+  /** Numbers to show instead of the player's own (the preview gallery only). */
+  sample?: { stats?: PlayerStats; history?: TournamentHistoryRow[] };
 }) {
   const { t } = useI18n();
   const [renaming, setRenaming] = useState(false);
-  const stats = usePlayerStats([profile.id])[profile.id];
-  const history = useTournamentHistory(profile.id);
+  const liveStats = usePlayerStats([profile.id])[profile.id];
+  const liveHistory = useTournamentHistory(profile.id);
+  const stats = sample?.stats ?? liveStats;
+  const history = sample?.history ?? liveHistory;
   const level = levelFromXp(profile.xp);
   const from = xpForLevel(level);
   const to = xpForLevel(level + 1);
   const winRate = stats?.games ? Math.round((100 * stats.wins) / stats.games) : 0;
-  return (
-    <div className="tab-page profile-page">
-      <PhotoPicker profile={profile} level={level} />
-      <h2 className="tab-title">{profile.display_name}</h2>
+  const idLine = (
+    <>
       {profile.friend_code && <small className="player-code" title={t.names.codeTitle}>#{profile.friend_code}</small>}
       <button className="link-btn rename-btn" onClick={() => setRenaming(true)}>✏️ {t.names.change}</button>
-      {renaming && <RenameSheet profile={profile} onClose={() => setRenaming(false)} />}
+    </>
+  );
+  const levelBox = (
+    <>
       <LevelBadge xp={profile.xp} big />
       <div className="xp-bar wide"><span style={{ width: `${(100 * (profile.xp - from)) / (to - from)}%` }} /></div>
       <small className="fine">{(to - profile.xp).toLocaleString()} {t.xpToNext} {level + 1}</small>
-      <ChipBalance profile={profile} />
+    </>
+  );
+  const statsBox = (
+    <>
       <h3 className="section-title">{t.myStats}</h3>
       <div className="stat-grid">
         <div><b>{stats?.games ?? 0}</b><small>{t.stats.games}</small></div>
@@ -805,6 +815,18 @@ function ProfileTab({ profile, guest, onLinkGoogle, onTournament }: {
         <div><b>🏆 {stats?.tournaments_won ?? 0}</b><small>{t.tour.trophies}</small></div>
         <div><b>🪙 {(stats?.biggest_pot ?? 0).toLocaleString()}</b><small>{t.stats.biggestPot}</small></div>
       </div>
+    </>
+  );
+  return (
+    <div className="tab-page profile-page">
+      {/* El patio: the same pieces — the player in their chair, the name on a plate, the level on a card, the numbers on a slate. */}
+      <PhotoPicker profile={profile} level={level} />
+      <h2 className="tab-title">{profile.display_name}</h2>
+      {PATIO ? <div className="p-prof-row">{idLine}</div> : idLine}
+      {renaming && <RenameSheet profile={profile} onClose={() => setRenaming(false)} />}
+      {PATIO ? <div className="p-card p-prof-level">{levelBox}</div> : levelBox}
+      <ChipBalance profile={profile} />
+      {PATIO ? <div className="p-slate p-prof-stats">{statsBox}</div> : statsBox}
       <h3 className="section-title">🏆 {t.tour.history}</h3>
       <TournamentHistoryList rows={history} self onOpen={onTournament} />
       <LookPicker />
@@ -843,13 +865,16 @@ export function PhotoPicker({ profile, level }: { profile: Profile; level: numbe
     try { await fn(); } catch (e) { setError(errText(e)); } finally { setBusy(false); }
   };
   const current = profile.avatar_url ?? null;
+  const pick = (
+    <button className={`avatar-card big photo-pick ${busy ? 'busy' : ''}`} disabled={busy} onClick={() => file.current?.click()} aria-label={t.photo.change}>
+      <span className="avatar-face"><Avatar name={profile.display_name} url={current} /></span>
+      <span className="avatar-star">{level}</span>
+      <span className="photo-cam" aria-hidden>{busy ? '⏳' : '📷'}</span>
+    </button>
+  );
   return (
     <>
-      <button className={`avatar-card big photo-pick ${busy ? 'busy' : ''}`} disabled={busy} onClick={() => file.current?.click()} aria-label={t.photo.change}>
-        <span className="avatar-face"><Avatar name={profile.display_name} url={current} /></span>
-        <span className="avatar-star">{level}</span>
-        <span className="photo-cam" aria-hidden>{busy ? '⏳' : '📷'}</span>
-      </button>
+      {PATIO ? <span className="p-ch blue p-prof-seat"><ChairArt />{pick}</span> : pick}
       <input ref={file} type="file" accept="image/*" hidden onChange={(e) => {
         const f = e.target.files?.[0];
         e.target.value = '';
@@ -867,11 +892,11 @@ export function PhotoPicker({ profile, level }: { profile: Profile; level: numbe
   );
 }
 
-interface RankRow { id: string; display_name: string; xp: number; chips: number; wins: number; avatar_url: string | null }
+export interface RankRow { id: string; display_name: string; xp: number; chips: number; wins: number; avatar_url: string | null }
+type RankBy = 'xp' | 'chips' | 'wins';
 
 function RankingTab({ me }: { me: string }) {
-  const { t } = useI18n();
-  const [by, setBy] = useState<'xp' | 'chips' | 'wins'>('xp');
+  const [by, setBy] = useState<RankBy>('xp');
   const [rows, setRows] = useState<RankRow[] | null>(null);
   const [card, setCard] = useState<string | null>(null);
   const cardStats = usePlayerStats(card ? [card] : [])[card ?? ''];
@@ -880,19 +905,31 @@ function RankingTab({ me }: { me: string }) {
     supabase.from('profiles').select('id, display_name, xp, chips, wins, avatar_url').order(by, { ascending: false }).limit(50)
       .then(({ data }) => setRows((data ?? []).map((r) => ({ ...r, chips: Number(r.chips) })) as RankRow[]));
   }, [by]);
+  return (
+    <RankingList rows={rows} by={by} onBy={setBy} me={me} onCard={setCard}>
+      {card && cardStats && <ProfileCard stats={cardStats} onClose={() => setCard(null)} />}
+    </RankingList>
+  );
+}
+
+/** The ranking as drawn: the three ways to sort it and the rows (the tab above fetches them). */
+export function RankingList({ rows, by, onBy, me, onCard, children }: {
+  rows: RankRow[] | null; by: RankBy; onBy: (by: RankBy) => void; me: string; onCard: (id: string) => void; children?: ReactNode;
+}) {
+  const { t } = useI18n();
   const medal = (i: number) => ['🥇', '🥈', '🥉'][i] ?? `${i + 1}`;
   return (
     <div className="tab-page">
       <h2 className="tab-title">🏆 {t.rankingTitle}</h2>
       <div className="seg">
-        <button className={by === 'xp' ? 'on' : ''} onClick={() => setBy('xp')}>{t.byLevel}</button>
-        <button className={by === 'chips' ? 'on' : ''} onClick={() => setBy('chips')}>{t.byChips}</button>
-        <button className={by === 'wins' ? 'on' : ''} onClick={() => setBy('wins')}>{t.byWins}</button>
+        <button className={by === 'xp' ? 'on' : ''} onClick={() => onBy('xp')}>{t.byLevel}</button>
+        <button className={by === 'chips' ? 'on' : ''} onClick={() => onBy('chips')}>{t.byChips}</button>
+        <button className={by === 'wins' ? 'on' : ''} onClick={() => onBy('wins')}>{t.byWins}</button>
       </div>
       <ol className="rank-list">
         {rows?.map((r, i) => (
-          <li key={r.id} className={r.id === me ? 'me' : ''} onClick={() => setCard(r.id)} role="button" tabIndex={0}
-            onKeyDown={(e) => e.key === 'Enter' && setCard(r.id)}>
+          <li key={r.id} className={`${r.id === me ? 'me' : ''} ${i < 3 ? `top top-${i + 1}` : ''}`} onClick={() => onCard(r.id)} role="button" tabIndex={0}
+            onKeyDown={(e) => e.key === 'Enter' && onCard(r.id)}>
             <span className="rank-pos">{medal(i)}</span>
             <span className="avatar"><Avatar name={r.display_name} url={r.avatar_url} /></span>
             <span className="rank-name">{r.display_name}<LevelBadge xp={r.xp} /></span>
@@ -901,7 +938,7 @@ function RankingTab({ me }: { me: string }) {
         ))}
       </ol>
       {rows === null && <p className="fine">{t.loading}</p>}
-      {card && cardStats && <ProfileCard stats={cardStats} onClose={() => setCard(null)} />}
+      {children}
     </div>
   );
 }
@@ -995,10 +1032,9 @@ export function RenameSheet({ profile, onClose }: { profile: Profile; onClose: (
   );
 }
 
-interface OpenTable { id: string; code: string; mode: Mode; stake: number; rules: { target: number; ruleset?: Ruleset; tranque?: string }; seated: number; host: string }
+export interface OpenTable { id: string; code: string; mode: Mode; stake: number; rules: { target: number; ruleset?: Ruleset; tranque?: string }; seated: number; host: string }
 
 function OpenTables({ guest, onJoin }: { guest: boolean; onJoin: (roomId: string) => void }) {
-  const { t } = useI18n();
   const [tables, setTables] = useState<OpenTable[] | null>(null);
   const load = useCallback(async () => {
     const { data: rooms } = await supabase.from('rooms').select('id, code, mode, stake, rules, host')
@@ -1017,20 +1053,45 @@ function OpenTables({ guest, onJoin }: { guest: boolean; onJoin: (roomId: string
     return () => clearInterval(id);
   }, [load]);
 
+  return <OpenTablesCard tables={tables} guest={guest} onJoin={onJoin} onRefresh={load} />;
+}
+
+const OPEN_CHAIRS: Record<Mode, ChairColor[]> = { '1v1': ['blue', 'red'], '2v2': ['blue', 'red', 'blue', 'red'], ffa: ['blue', 'red', 'grn', 'amb'] };
+const OPEN_ROT = [0, 90, 180, 270] as const;
+
+/** The open tables as drawn (the list above fetches them). */
+export function OpenTablesCard({ tables, guest, onJoin, onRefresh }: {
+  tables: OpenTable[] | null; guest: boolean; onJoin: (roomId: string) => void; onRefresh: () => void;
+}) {
+  const { t } = useI18n();
   return (
-    <section className="card">
+    <section className={`card ${PATIO ? 'p-open' : ''}`}>
       <div className="card-head">
         <h3>{t.openTables}</h3>
-        <button className="link-btn" onClick={load}>{t.refresh}</button>
+        <button className="link-btn" onClick={onRefresh}>{t.refresh}</button>
       </div>
       {tables?.length === 0 && <p className="fine">{t.noOpenTables}</p>}
-      {tables?.map((r) => (
-        <button key={r.id} className={`open-table ${guest && r.stake ? 'locked' : ''}`} disabled={guest && r.stake > 0} onClick={() => onJoin(r.id)}>
-          <span>{r.rules.ruleset === 'arcade' ? <b>⚡ {t.arcade.name} · {t.arcade.goal}</b> : <><b>{t.modes[r.mode].name}</b> · {t.targetLbl} {r.rules.target}{r.rules.tranque === 'team' ? ` · ${t.reglasChip.general}` : ''}</>}</span>
-          <span className="fine">{r.host} · {r.seated}/{r.mode === '1v1' ? 2 : 4} {t.players}</span>
-          <span className="ot-stake">{r.stake ? `${guest ? '🔒' : '🪙'} ${r.stake.toLocaleString()}` : t.free}</span>
-        </button>
-      ))}
+      {tables?.map((r) => {
+        const chairs = OPEN_CHAIRS[r.mode];
+        return (
+          <button key={r.id} className={`open-table ${guest && r.stake ? 'locked' : ''}`} disabled={guest && r.stake > 0} onClick={() => onJoin(r.id)}>
+            {/* El patio: the table from above — as many chairs taken as people seated, the rest free. */}
+            {PATIO && (
+              <span className={`p-open-scene n${chairs.length}`} aria-hidden>
+                <i className="p-open-table" />
+                {chairs.map((c, i) => (
+                  <Chair key={i} className={`s${chairs.length === 2 ? i * 2 : i}`} color={c} rot={OPEN_ROT[chairs.length === 2 ? i * 2 : i]} empty={i >= r.seated}>
+                    {i < r.seated ? <span className="p-pers"><span className="p-av">{i === 0 ? (r.host.trim()[0] ?? '').toUpperCase() : ''}</span></span> : <span className="p-plus">+</span>}
+                  </Chair>
+                ))}
+              </span>
+            )}
+            <span>{r.rules.ruleset === 'arcade' ? <b>⚡ {t.arcade.name} · {t.arcade.goal}</b> : <><b>{t.modes[r.mode].name}</b> · {t.targetLbl} {r.rules.target}{r.rules.tranque === 'team' ? ` · ${t.reglasChip.general}` : ''}</>}</span>
+            <span className="fine">{r.host} · {r.seated}/{r.mode === '1v1' ? 2 : 4} {t.players}</span>
+            <span className="ot-stake">{r.stake ? `${guest ? '🔒' : '🪙'} ${r.stake.toLocaleString()}` : t.free}</span>
+          </button>
+        );
+      })}
     </section>
   );
 }

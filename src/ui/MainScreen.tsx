@@ -162,8 +162,8 @@ export function HomeTab(p: HomeProps) {
         <section className="stage p-table p-wood">
           <div className="p-felt">
             {NAVIDAD && <i className="p-rimlights" aria-hidden />}
-            <p className="p-ask">{t.pickMode}</p>
-            {p.tournaments}
+            {/* Featured tournaments are tickets on the question's line: with one up, the question steps aside. */}
+            <div className="p-askrow">{p.tournaments}<p className="p-ask">{t.pickMode}</p></div>
             <div className={`p-modes ${p.onArcade ? 'with-arcade' : ''}`}>
               {MODES.map((m) => (
                 <button key={m} className={`p-mb mode-${m}`} onClick={() => p.onMode(m)}>
@@ -291,6 +291,7 @@ export function MyTableCard({ table, onResume, onLeave, leaving, me }: {
   ].filter(Boolean).join(' · ');
   return (
     <div className={`my-table ${playing ? 'playing' : 'waiting'}`} role="status">
+      {PATIO && NAVIDAD && <Prop kind="bow" className="p-bow" />}
       {PATIO && (
         <Chair color="blue" className="my-table-chair">
           <span className="p-pers"><span className="p-av">{me ? <Avatar name={me.display_name} url={me.avatar_url} /> : <UserIcon weight="bold" aria-hidden />}</span></span>

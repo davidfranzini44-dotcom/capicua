@@ -14,7 +14,8 @@ import type { RoomData, RoomRow, SeatRow } from '../lib/useRoom';
 import '../lib/skin';
 import '../index.css';
 import '../ui/patio.css';
-import { CodeSheet, CoinsSheet, CustomForm, InGameSheet, MainScreen, NamePrompt, PhotoPicker, QueueScreen, RenameSheet } from '../ui/Online';
+import '../ui/patio-screens.css';
+import { CodeSheet, CoinsSheet, CustomForm, InGameSheet, MainScreen, NamePrompt, OpenTablesCard, PhotoPicker, ProfileTab, QueueScreen, RankingList, RenameSheet, TablesTab, type OpenTable, type RankRow } from '../ui/Online';
 import { OnlineTable, Pregame, ProfileCard } from '../ui/RoomScreen';
 import { ChestReveal, ChestSlots } from '../ui/Chests';
 import { ShopTab } from '../ui/Shop';
@@ -795,6 +796,12 @@ function Screen({ s }: { s: string }) {
           onDaily={noop} onAvatar={noop} onMode={noop} onArcade={simple ? undefined : noop} onLinkGoogle={guest ? noop : undefined}
           notice={s.includes('aviso') ? 'No se pudo salir de la mesa. Revisa tu conexión y toca «Salir de la mesa» otra vez.' : undefined}
           missions={simple ? undefined : { done: 2, total: 3, claimable: 2, onOpen: noop }}
+          tournaments={s.includes('torneo') ? <EventMedals onOpen={noop} list={([
+            { mode: '1v1', size: 16, buy_in: 500, prize: 10_000, pot: 13_000, seeding: 'xp', official: true, featured: true, description: null, member: false, real_prize: null,
+              id: 'o1', code: 'COPAC', name: 'Copa Capicúa de octubre', starts_at: soon(26 * 60), host: 'Capicúa', people: 6, capacity: 16 },
+            { mode: '1v1', size: 16, buy_in: 0, prize: 0, pot: 0, seeding: 'random', official: true, featured: true, description: null, member: false, real_prize: 'RD$5,000 por transferencia',
+              id: 'o4', code: 'PREMI', name: 'Copa Colmado La Esquina', starts_at: soon(30 * 60), host: 'Capicúa', people: 2, capacity: 16 },
+          ] as PublicTournament[]).slice(0, s.includes('torneos') ? 2 : 1)} /> : undefined}
           chests={simple ? null : <ChestSlots enabled onNeedAccount={noop} onChanged={noop} chests={[
             { id: 'a', slot: 0, kind: 'gold', unlock_at: soon(-1), game_id: null },
             { id: 'b', slot: 1, kind: 'silver', unlock_at: soon(95), game_id: null },
@@ -802,6 +809,71 @@ function Screen({ s }: { s: string }) {
           ]} />} />
       </GameShell>
     );
+  }
+  if (s.startsWith('mesas') || s.startsWith('perfil') || s.startsWith('ranking')) {
+    // The other three tabs inside the shell, with sample people (nothing is fetched):
+    // mesas | mesas-vacio (new player, no open tables) | mesas-invitado · perfil | perfil-largo (12-letter name) | perfil-invitado · ranking | ranking-fichas.
+    const long = s.includes('largo');
+    const guest = s.includes('invitado');
+    const me: Profile = long ? { ...profile, display_name: 'Maximiliano9', chips: 12_345_678, xp: 96_000 } : profile;
+    const tab = s.startsWith('mesas') ? 'tables' : s.startsWith('perfil') ? 'profile' : 'ranking';
+    const shell = (body: React.ReactNode) => (
+      <GameShell tab={tab} onTab={noop} badges={{ tables: 2 }}
+        top={<TopBar profile={me} onSettings={noop} onCoins={noop} onLevel={noop} onInbox={noop} inboxCount={1} />}>
+        {body}
+      </GameShell>
+    );
+    if (tab === 'tables') {
+      const empty = s.includes('vacio');
+      const en = new URLSearchParams(location.search).get('lang') === 'en';
+      const open: OpenTable[] = empty ? [] : [
+        { id: 't1', code: 'KSNP', mode: '2v2', stake: 0, rules: { target: 100 }, seated: 2, host: 'Fiordaliza' },
+        { id: 't2', code: 'PLMO', mode: '1v1', stake: 500, rules: { target: 150 }, seated: 1, host: 'Wilkin' },
+        { id: 't3', code: 'TODO', mode: 'ffa', stake: 1000, rules: { target: 200, tranque: 'team' }, seated: 3, host: 'Hermenegildo' },
+        { id: 't4', code: 'ARCA', mode: '2v2', stake: 0, rules: { target: 100, ruleset: 'arcade' }, seated: 1, host: 'Maximiliano9' },
+      ];
+      const at = (h: number) => new Date(Date.now() + h * 3_600_000).toISOString();
+      const tours: PublicTournament[] = empty ? [] : [
+        { mode: '1v1', size: 16, buy_in: 500, prize: 10_000, pot: 13_000, seeding: 'xp', official: true, featured: true, description: null, member: false, real_prize: null,
+          id: 'o1', code: 'COPAC', name: 'Copa Capicúa de octubre', starts_at: at(26), host: 'Capicúa', people: 6, capacity: 16 },
+        { mode: '2v2', size: 4, buy_in: 1000, prize: 0, pot: 5000, seeding: 'random', official: false, featured: false, description: null, member: false, real_prize: null,
+          id: 'o2', code: 'PAREJ', name: 'Parejas del viernes', starts_at: at(2), host: 'Yokasta', people: 5, capacity: 8 },
+      ];
+      return (
+        <SocialContext.Provider value={fakeSocial(empty ? { friends: [], online: new Map() } : {})}>
+          {shell(
+            <TablesTab guest={guest} onCustom={noop} onRoom={noop} onCode={noop}
+              friends={<FriendsSection profile={me} onQuickInvite={noop} onWatch={noop} push={fakePush('off')} />}
+              tournaments={<section className="tour-section">
+                <h3 className="section-title">🏆 {en ? 'Tournaments' : 'Torneos'}</h3>
+                <button className="btn primary">＋ {en ? 'Create tournament' : 'Crear torneo'}</button>
+                <OpenTournamentsList list={tours} onOpen={noop} />
+              </section>}
+              open={<OpenTablesCard tables={open} guest={guest} onJoin={noop} onRefresh={noop} />} />,
+          )}
+        </SocialContext.Provider>
+      );
+    }
+    if (tab === 'profile') {
+      const day = (d: number) => new Date(Date.now() - d * 86_400_000).toISOString();
+      const stats = { id: 'me', display_name: me.display_name, xp: me.xp, games: 214, wins: 121, capicuas: 9, pollonas: 4, biggest_pot: 4000, tournaments_won: 1, avatar_url: me.avatar_url ?? null };
+      const history: TournamentHistoryRow[] = guest ? [] : [
+        { id: 'a', name: 'Copa del barrio', mode: '1v1', size: 8, rounds: 3, pot: 2500, finished_at: day(1), placement: 1, eliminated_round: null, entries: 7, partner: null, champion: me.display_name },
+        { id: 'b', name: 'Viernes de dominó', mode: '2v2', size: 4, rounds: 2, pot: 0, finished_at: day(6), placement: 2, eliminated_round: 2, entries: 4, partner: 'Yokasta', champion: 'Robert & Kirsy' },
+      ];
+      return shell(
+        <PreviewLook>
+          <ProfileTab profile={me} guest={guest} onLinkGoogle={noop} onTournament={noop} sample={{ stats, history }} />
+        </PreviewLook>,
+      );
+    }
+    const names = ['Maximiliano9', 'Yokasta', 'Wilfri', 'Robert', 'Kirsy', 'Chelo', 'Fiordaliza', 'Papo', 'Hermenegildo', 'Wilkin', 'Altagracia', 'Junior'];
+    const rows: RankRow[] = names.map((n, i) => ({
+      id: n === 'Wilfri' ? 'me' : `r${i}`, display_name: n, xp: 96_000 - i * 7_300, chips: 12_345_678 - i * 1_020_000, wins: 412 - i * 31,
+      avatar_url: i % 3 === 0 ? face(['#3b7dd8', '#d85a3b', '#2f9d6a', '#8a4fd0'][i % 4]) : null,
+    }));
+    const by = s.includes('fichas') ? 'chips' : s.includes('ganadas') ? 'wins' : 'xp';
+    return shell(<RankingList rows={rows} by={by} onBy={noop} me="me" onCard={noop} />);
   }
   if (s.startsWith('home-table')) {
     // Still sitting at a table: a lobby left open, a game walked out of, a matched public table, a tournament match.
@@ -1189,14 +1261,21 @@ function Screen({ s }: { s: string }) {
     });
     return <OnlineTable r={r} uid="me" voice={null} onLeave={noop} onPlayAnother={noop} />;
   }
-  if (s === 'table' || s === 'away' || s === 'table-mic' || s === 'table-muted' || s === 'table-air') {
+  if (s === 'table' || s === 'away' || s === 'table-mic' || s === 'table-muted' || s === 'table-air' || s === 'racha' || s === 'racha-ellos') {
     let g = newGame(Math.random, publicRules('2v2'));
     for (let i = 0; i < 11 && !g.handResult; i++) g = applyMove(g, chooseMove(g, g.turn));
+    // racha | racha-ellos: the last three fichas came from one side, so the 🔥 streak chip shows on the score bar.
+    const streak: Seat[] | null = s === 'racha' ? [0, 2] : s === 'racha-ellos' ? [1, 3] : null;
+    let pub = publicState(g);
+    if (streak) {
+      const last = pub.events.map((e, i) => (e.kind === 'play' ? i : -1)).filter((i) => i >= 0).slice(-3);
+      pub = { ...pub, events: pub.events.map((e, i) => (e.kind === 'play' && last.includes(i) ? { ...e, seat: streak[last.indexOf(i) % 2] } : e)) };
+    }
     const r = data({
       room: room({ phase: 'playing', current_game: 'g1' }),
       seats: [seat(0, 'Wilfri', 4, { away: s === 'away' }), seat(1, 'Yokasta', 13), seat(2, 'Robert', 6, { away: s === 'away' }), seat(3, 'Kirsy', 5)],
       online: new Set(['me', 'u-Yokasta', 'u-Kirsy']),
-      game: { id: 'g1', public_state: publicState(g), version: 3, stake: 1000, pot: 3000, turn_ms: 15000, auto_delay_ms: 15000, settled: false },
+      game: { id: 'g1', public_state: pub, version: 3, stake: 1000, pot: 3000, turn_ms: 15000, auto_delay_ms: 15000, settled: false },
       hand: g.hands[0],
       receivedAt: Date.now() - 7000,
     });
