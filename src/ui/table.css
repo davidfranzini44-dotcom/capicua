@@ -626,8 +626,28 @@
 .table-focus.spectator-layout .self-backs .tile-back.sponsored { width: 12px; height: 21px; }
 .table-focus.spectator-layout .self-backs .tile-count { display: none; }
 .table-focus.spectator-layout .self-tile-label { color: #d9e5dc; font-size: .63rem; line-height: 1; white-space: nowrap; }
-/* My "Paso"/chat bubble sits beside my seat box, never over my name or the board. */
-.table-focus .self-bubble { top: 50%; left: calc(100% + 8px); transform: translateY(-50%); }
+/* Speech bubbles stay with their owner and inside the screen: a rival's hangs under their seat with the tail
+   pointing up, mine stands over my plate with the tail pointing down. Long phrases wrap; three rivals talking
+   at once fit side by side (each bubble is narrower than a third of the table). */
+.table-focus .seat .bubble {
+  left: 50%; right: auto; top: calc(100% + 8px); z-index: 7;
+  width: max-content; max-width: min(150px, 28vw); padding: 5px 9px 4px; border-radius: 13px;
+  white-space: normal; text-align: center; line-height: 1.15; overflow-wrap: break-word;
+  transform: translateX(-50%); animation: bubble-in .25s ease-out;
+}
+.table-focus.mode-1v1 .seat .bubble { max-width: min(220px, 62vw); }
+.table-focus .self-seat > .self-bubble, .table-focus.spectator-layout .self-seat > .self-bubble {
+  top: auto; bottom: calc(100% + 9px); left: 50%; z-index: 7; grid-column: auto;
+  width: max-content; max-width: min(230px, 66vw); border-radius: 13px;
+  white-space: normal; text-align: center; line-height: 1.15; overflow-wrap: break-word;
+  transform: translateX(-50%); animation: bubble-in .25s ease-out;
+}
+.table-focus .seat .bubble::after, .table-focus .self-seat > .self-bubble::after {
+  content: ''; position: absolute; z-index: -1; left: 50%; top: -4px; width: 10px; height: 10px; margin-left: -5px;
+  border-radius: 2px; background: inherit; transform: rotate(45deg);
+}
+.table-focus .self-seat > .self-bubble::after { top: auto; bottom: -4px; }
+@keyframes bubble-in { from { transform: translateX(-50%) scale(.4); opacity: 0; } }
 .table-focus .my-area {
   border-top: 1px solid #68907065; border-radius: 18px 18px 0 0;
   background: linear-gradient(180deg, #143b2e 0%, #08251d 42%, #071e19 100%);

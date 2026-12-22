@@ -19,7 +19,7 @@ import { CodeSheet, CoinsSheet, CustomForm, InGameSheet, MainScreen, NamePrompt,
 import { OnlineTable, Pregame, ProfileCard } from '../ui/RoomScreen';
 import { ChestReveal, ChestSlots } from '../ui/Chests';
 import { ShopTab } from '../ui/Shop';
-import { TableView } from '../ui/TableView';
+import { TableView, type ChatBubbles } from '../ui/TableView';
 import { InstallSheet } from '../ui/MainScreen';
 import type { InstallKind } from '../lib/install';
 import { EventMedals, OpenTournamentsList, TournamentForm, TournamentInvite, TournamentView } from '../ui/Tournament';
@@ -1261,8 +1261,17 @@ function Screen({ s }: { s: string }) {
     });
     return <OnlineTable r={r} uid="me" voice={null} onLeave={noop} onPlayAnother={noop} />;
   }
-  if (s === 'table' || s === 'away' || s === 'table-mic' || s === 'table-muted' || s === 'table-air' || s === 'racha' || s === 'racha-ellos') {
-    let g = newGame(Math.random, publicRules('2v2'));
+  if (s === 'table' || s === 'away' || s === 'table-mic' || s === 'table-muted' || s === 'table-air' || s === 'racha' || s === 'racha-ellos' || s.startsWith('chat')) {
+    // chat | chat-mio | chat-rivales (+ -1v1 | -ffa): phrase bubbles that stay up, to check where each seat's bubble lands.
+    const talk = s.startsWith('chat');
+    const tMode = s.includes('1v1') ? '1v1' as const : s.includes('ffa') ? 'ffa' as const : '2v2' as const;
+    const later = Date.now() + 3_600_000;
+    const said: ChatBubbles = !talk ? {} : {
+      ...(s.includes('rivales') ? {} : { 0: { id: 'dale' as const, at: later } }),
+      ...(s.includes('mio') ? {} : tMode === '1v1' ? { 1: { id: 'dale' as const, at: later } }
+        : { 1: { id: 'dale' as const, at: later }, 2: { id: 'tranque' as const, at: later }, 3: { id: 'dale' as const, at: later } }),
+    };
+    let g = newGame(talk ? () => 0.37 : Math.random, publicRules(tMode));
     for (let i = 0; i < 11 && !g.handResult; i++) g = applyMove(g, chooseMove(g, g.turn));
     // racha | racha-ellos: the last three fichas came from one side, so the 🔥 streak chip shows on the score bar.
     const streak: Seat[] | null = s === 'racha' ? [0, 2] : s === 'racha-ellos' ? [1, 3] : null;
@@ -1272,8 +1281,9 @@ function Screen({ s }: { s: string }) {
       pub = { ...pub, events: pub.events.map((e, i) => (e.kind === 'play' && last.includes(i) ? { ...e, seat: streak[last.indexOf(i) % 2] } : e)) };
     }
     const r = data({
-      room: room({ phase: 'playing', current_game: 'g1' }),
-      seats: [seat(0, 'Wilfri', 4, { away: s === 'away' }), seat(1, 'Yokasta', 13), seat(2, 'Robert', 6, { away: s === 'away' }), seat(3, 'Kirsy', 5)],
+      room: room({ phase: 'playing', current_game: 'g1', mode: tMode, rules: publicRules(tMode) }),
+      seats: [seat(0, 'Wilfri', 4, { away: s === 'away' }), seat(1, 'Yokasta', 13), seat(2, 'Robert', 6, { away: s === 'away' }), seat(3, 'Kirsy', 5)].slice(0, tMode === '1v1' ? 2 : 4),
+      chat: said,
       online: new Set(['me', 'u-Yokasta', 'u-Kirsy']),
       game: { id: 'g1', public_state: pub, version: 3, stake: 1000, pot: 3000, turn_ms: 15000, auto_delay_ms: 15000, settled: false },
       hand: g.hands[0],
