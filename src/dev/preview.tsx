@@ -11,7 +11,9 @@ import { nameKey, setNameRpc } from '../lib/names';
 import type { Voice } from '../lib/useVoice';
 import { VoiceButton } from '../ui/VoiceButton';
 import type { RoomData, RoomRow, SeatRow } from '../lib/useRoom';
+import '../lib/skin';
 import '../index.css';
+import '../ui/patio.css';
 import { CustomForm, InGameSheet, MainScreen, NamePrompt, PhotoPicker, QueueScreen, RenameSheet } from '../ui/Online';
 import { OnlineTable, Pregame, ProfileCard } from '../ui/RoomScreen';
 import { ChestReveal, ChestSlots } from '../ui/Chests';
@@ -738,6 +740,32 @@ function Screen({ s }: { s: string }) {
   if (s === 'quick-invite' || s === 'quick-invite-mine') {
     const mine: MyTable | null = s === 'quick-invite-mine' ? { roomId: 'r1', code: 'KSNP', kind: 'custom', mode: '2v2', phase: 'lobby', stake: 0, ruleset: 'traditional', others: 1 } : null;
     return <SocialContext.Provider value={fakeSocial()}><QuickInviteSheet friend={sampleFriends[1]} myTable={mine} onClose={noop} onRoom={noop} onCustom={noop} /></SocialContext.Provider>;
+  }
+  if (s.startsWith('inicio')) {
+    // The whole Inicio as a signed-in player sees it: top bar, sign, the four modes, gift / invite / missions, chests, tabs.
+    // inicio | inicio-mesa (still seated) | inicio-largo (12-letter name, a balance in the millions) | inicio-simple (no arcade, no missions, no chests)
+    // | inicio-invitado (guest) | inicio-aviso (a notice above the table).
+    const soon = (min: number) => new Date(Date.now() + min * 60_000).toISOString();
+    const long = s.includes('largo');
+    const simple = s.includes('simple');
+    const guest = s.includes('invitado');
+    const me: Profile = long ? { ...profile, display_name: 'Maximiliano9', chips: 12_345_678, xp: 96_000 } : profile;
+    const seated: MyTable | undefined = s.includes('mesa')
+      ? { roomId: 'r1', code: 'KSNP', kind: 'custom', mode: '2v2', phase: 'lobby', stake: 0, ruleset: 'traditional', others: 1 } : undefined;
+    return (
+      <GameShell tab="home" onTab={noop} badges={simple ? undefined : { tables: 2 }}
+        top={<TopBar profile={me} onSettings={noop} onCoins={noop} onLevel={noop} onInbox={noop} inboxCount={simple ? 0 : 1} />}>
+        <HomeTab profile={me} guest={guest} online dailyReady={!s.includes('reclamado')} table={seated} onResume={noop} onLeaveTable={noop}
+          onDaily={noop} onAvatar={noop} onMode={noop} onArcade={simple ? undefined : noop} onLinkGoogle={guest ? noop : undefined}
+          notice={s.includes('aviso') ? 'No se pudo salir de la mesa. Revisa tu conexión y toca «Salir de la mesa» otra vez.' : undefined}
+          missions={simple ? undefined : { done: 2, total: 3, claimable: 2, onOpen: noop }}
+          chests={simple ? null : <ChestSlots enabled onNeedAccount={noop} onChanged={noop} chests={[
+            { id: 'a', slot: 0, kind: 'gold', unlock_at: soon(-1), game_id: null },
+            { id: 'b', slot: 1, kind: 'silver', unlock_at: soon(95), game_id: null },
+            { id: 'c', slot: 2, kind: 'diamond', unlock_at: null, game_id: null },
+          ]} />} />
+      </GameShell>
+    );
   }
   if (s.startsWith('home-table')) {
     // Still sitting at a table: a lobby left open, a game walked out of, a matched public table, a tournament match.

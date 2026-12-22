@@ -12,7 +12,9 @@ import type { MyTable } from '../lib/seating';
 import { isSoundOn, setSoundOn } from '../quickchat';
 import { Avatar } from './common';
 import { TileShape } from './Tile';
-import { EnvelopeSimpleIcon } from '@phosphor-icons/react';
+import { EnvelopeSimpleIcon, ExportIcon, GearSixIcon, GiftIcon, HouseIcon, TargetIcon, TrophyIcon, UserIcon, UsersThreeIcon } from '@phosphor-icons/react';
+import { NAVIDAD, PATIO } from '../lib/skin';
+import { Chair, ModeArt, PatioGround, Prop } from './patio';
 
 export type Tab = 'shop' | 'profile' | 'home' | 'tables' | 'ranking';
 
@@ -27,12 +29,13 @@ export function GameShell({ tab, onTab, top, children, badges }: {
   badges?: Partial<Record<Tab, number>>;
 }) {
   const { t } = useI18n();
-  const tabs: [Tab, string, string][] = [
-    ...(SHOP_OPEN ? [['shop', '🛒', t.nav.shop] as [Tab, string, string]] : []),
-    ['profile', '🧑', t.nav.profile],
-    ['home', '🏠', t.nav.home],
-    ['tables', '👥', t.nav.tables],
-    ['ranking', '🏆', t.nav.ranking],
+  // El patio draws the tabs with line icons; the previous look keeps its emoji.
+  const tabs: [Tab, ReactNode, string][] = [
+    ...(SHOP_OPEN ? [['shop', '🛒', t.nav.shop] as [Tab, ReactNode, string]] : []),
+    ['profile', PATIO ? <UserIcon weight="bold" aria-hidden /> : '🧑', t.nav.profile],
+    ['home', PATIO ? <HouseIcon weight="bold" aria-hidden /> : '🏠', t.nav.home],
+    ['tables', PATIO ? <UsersThreeIcon weight="bold" aria-hidden /> : '👥', t.nav.tables],
+    ['ranking', PATIO ? <TrophyIcon weight="bold" aria-hidden /> : '🏆', t.nav.ranking],
   ];
   return (
     <div className="game-shell">
@@ -58,11 +61,13 @@ export function TopBar({ profile, onSettings, onCoins, onLevel, onSignIn, onInbo
   const level = profile ? levelFromXp(profile.xp) : 1;
   const from = xpForLevel(level);
   const to = xpForLevel(level + 1);
+  // A long balance gets smaller digits (El patio), so the number is never cut.
+  const chipsText = profile ? profile.chips.toLocaleString() : '';
   return (
     <header className="top-bar">
-      <button className="tb-gear" onClick={onSettings} aria-label={t.settings}>⚙️</button>
+      <button className="tb-gear" onClick={onSettings} aria-label={t.settings}>{PATIO ? <GearSixIcon weight="bold" aria-hidden /> : '⚙️'}</button>
       {profile && onInbox && <button className="tb-inbox" onClick={onInbox} aria-label={t.inbox.title}>
-        <EnvelopeSimpleIcon weight="fill" aria-hidden />
+        <EnvelopeSimpleIcon weight={PATIO ? 'bold' : 'fill'} aria-hidden />
         {inboxCount > 0 && <b className="tb-inbox-count">{inboxCount > 9 ? '9+' : inboxCount}</b>}
       </button>}
       {profile ? (
@@ -72,8 +77,8 @@ export function TopBar({ profile, onSettings, onCoins, onLevel, onSignIn, onInbo
             <span className="pill-bar"><span style={{ width: `${(100 * (profile.xp - from)) / (to - from)}%` }} /></span>
           </button>
           <button className="tb-pill coin-pill" onClick={onCoins}>
-            <span className="pill-icon">🪙</span>
-            <span className="pill-value">{profile.chips.toLocaleString()}</span>
+            <span className="pill-icon">{PATIO ? <i className="p-coin" aria-hidden /> : '🪙'}</span>
+            <span className={`pill-value ${chipsText.length > 9 ? 'xl' : chipsText.length > 7 ? 'l' : ''}`}>{chipsText}</span>
             <span className="pill-plus">+</span>
           </button>
         </>
@@ -116,13 +121,89 @@ export interface HomeProps {
 }
 
 export function HomeTab(p: HomeProps) {
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
   const level = p.profile ? levelFromXp(p.profile.xp) : null;
   const invite = () => {
     const text = `${t.shareText} ${location.origin}${location.pathname}`;
     if (navigator.share) navigator.share({ text }).catch(() => {});
     else window.open(`https://wa.me/?text=${encodeURIComponent(text)}`, '_blank');
   };
+
+  // El patio: the same pieces, laid out as a patio — the hanging sign, the table with the four
+  // mode buttons on its felt, then gift / invite / missions and the chests.
+  if (PATIO) {
+    return (
+      <div className={`home2 p-home ${p.table ? 'sit' : ''} ${(p.guest && p.onLinkGoogle) || p.notice || p.prizeBanner ? 'extra' : ''}`}>
+        {/* Decoration: shade, a plant, a radio (in December: lights, a charamico, a flor de pascua). Clipped at the screen's edges. */}
+        <i className="p-deco" aria-hidden>
+          <PatioGround />
+          <Prop kind={NAVIDAD ? 'pascua' : 'plant'} className="p-home-plant" />
+          <Prop kind={NAVIDAD ? 'charamico' : 'radio'} className={NAVIDAD ? 'p-home-tree' : 'p-home-radio'} />
+        </i>
+        <div className="home-head">
+          <div className="p-sign p-wood" aria-label={lang === 'es' ? 'Capicúa Dominó' : 'Capicúa Dominoes'}>
+            {NAVIDAD && <><Prop kind="garland" /><Prop kind="hat" /><Prop kind="gstar" /></>}
+            <b aria-hidden>CAPICÚA</b>
+            <small aria-hidden>{NAVIDAD ? t.patio.merry : t.patio.tagline}</small>
+          </div>
+          <button className="avatar-card" onClick={p.onAvatar} aria-label={t.nav.profile}>
+            <span className="avatar-face">{p.profile ? <Avatar name={p.profile.display_name} url={p.profile.avatar_url} /> : '?'}</span>
+            {level && <span className="avatar-star">{level}</span>}
+          </button>
+        </div>
+
+        {p.guest && p.onLinkGoogle && (
+          <button className="guest-strip" onClick={p.onLinkGoogle}>👤 {t.guestBanner} <b>{t.linkGoogle} →</b></button>
+        )}
+        {p.notice && <p className="home-notice">{p.notice}</p>}
+        {p.table && <MyTableCard table={p.table} onResume={p.onResume} onLeave={p.onLeaveTable} leaving={p.leavingTable} me={p.profile} />}
+        {p.prizeBanner}
+
+        <section className="stage p-table p-wood">
+          <div className="p-felt">
+            {NAVIDAD && <i className="p-rimlights" aria-hidden />}
+            <p className="p-ask">{t.pickMode}</p>
+            {p.tournaments}
+            <div className={`p-modes ${p.onArcade ? 'with-arcade' : ''}`}>
+              {MODES.map((m) => (
+                <button key={m} className={`p-mb mode-${m}`} onClick={() => p.onMode(m)}>
+                  <span className="p-pic"><ModeArt mode={m} /></span>
+                  <b className={t.modes[m].short.length > 7 ? 'long' : ''}>{t.modes[m].short}</b>
+                  <small>{t.modes[m].sub}</small>
+                </button>
+              ))}
+              {p.onArcade && (
+                <button className="p-mb mode-arcade" onClick={p.onArcade}>
+                  <em className="p-new">{t.arcade.badge}</em>
+                  <span className="p-pic"><ModeArt mode="arcade" /></span>
+                  <b>{t.arcade.name}</b>
+                  <small>{t.arcade.tagline}</small>
+                </button>
+              )}
+            </div>
+          </div>
+        </section>
+
+        <div className="p-trio">
+          <button className="btn p-chip gift" onClick={p.onDaily} disabled={!p.profile || p.guest}>
+            {NAVIDAD ? <Prop kind="present" /> : <GiftIcon weight="bold" aria-hidden />}
+            <span>{NAVIDAD ? t.patio.aguinaldo : t.dailyGift}</span>
+            {p.dailyReady && <i className="dot">!</i>}
+          </button>
+          <button className="btn p-chip invite" onClick={invite}><ExportIcon weight="bold" aria-hidden /><span>{t.inviteShort}</span></button>
+          {p.missions && (
+            <button className="btn p-chip missions" onClick={p.missions.onOpen} aria-label={t.missions.title}>
+              <TargetIcon weight="bold" aria-hidden />
+              <span>{t.missions.chip} <small>{p.missions.done}/{p.missions.total}</small></span>
+              {p.missions.claimable > 0 && <i className="dot">{p.missions.claimable}</i>}
+            </button>
+          )}
+        </div>
+
+        {p.chests}
+      </div>
+    );
+  }
 
   return (
     <div className="home2">
@@ -192,8 +273,10 @@ export function HomeTab(p: HomeProps) {
  * left over at a table never blocks the rest of the menu. A tournament match can't be left
  * from here (its bracket decides).
  */
-export function MyTableCard({ table, onResume, onLeave, leaving }: {
+export function MyTableCard({ table, onResume, onLeave, leaving, me }: {
   table: MyTable; onResume: () => void; onLeave?: () => void; leaving?: boolean;
+  /** Who is sitting there (El patio draws them in their chair). */
+  me?: Profile | null;
 }) {
   const { t } = useI18n();
   const playing = table.phase === 'playing';
@@ -208,6 +291,11 @@ export function MyTableCard({ table, onResume, onLeave, leaving }: {
   ].filter(Boolean).join(' · ');
   return (
     <div className={`my-table ${playing ? 'playing' : 'waiting'}`} role="status">
+      {PATIO && (
+        <Chair color="blue" className="my-table-chair">
+          <span className="p-pers"><span className="p-av">{me ? <Avatar name={me.display_name} url={me.avatar_url} /> : <UserIcon weight="bold" aria-hidden />}</span></span>
+        </Chair>
+      )}
       <span className="my-table-text">
         <b>{title}</b>
         <small>{what}</small>
@@ -243,7 +331,7 @@ export function ModeSheet({ mode, profile, guest, online, onSala, onPractice, on
   const { t } = useI18n();
   return (
     <Sheet onClose={onClose} className={`mode-sheet sheet-${mode}`}>
-      <div className="sheet-icon"><ModeIcon mode={mode} /></div>
+      <div className="sheet-icon">{PATIO ? <ModeArt mode={mode} /> : <ModeIcon mode={mode} />}</div>
       <h2>{t.modes[mode].name}</h2>
       <p className="fine">{t.modes[mode].sub} · {t.targetLbl} 100</p>
       <div className="sala-list">
@@ -298,7 +386,7 @@ export function ArcadeSheet({ profile, online, onPractice, onOnline, onPrivate, 
   const needAccount = lock === t.signInToBet && !!onSignIn;
   return (
     <Sheet onClose={onClose} className="mode-sheet arcade-sheet">
-      <div className="sheet-icon arcade-sheet-icon" aria-hidden>⚡</div>
+      <div className="sheet-icon arcade-sheet-icon" aria-hidden>{PATIO ? <ModeArt mode="arcade" /> : '⚡'}</div>
       <h2>{a.name}</h2>
       <p className="fine">{a.tagline}</p>
       <ul className="arcade-powers-mini">

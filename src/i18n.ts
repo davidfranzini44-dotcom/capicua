@@ -481,6 +481,13 @@ const dict = {
       forfeitSub: 'Un bot la termina por ti, pierdes {xp} XP y no puedes volver. Tu apuesta se queda en la mesa. Quedas libre para jugar otra.',
       stay: 'Seguir jugando',
     },
+    // The look «El patio»: words that only its pictures need.
+    patio: {
+      tagline: 'DOMINÓ DOMINICANO',
+      merry: '¡FELIZ NAVIDAD!', aguinaldo: 'Aguinaldo',
+      yourChair: 'Tu silla', keeps: 'Te guarda la silla', invitesYou: 'te invita a su mesa',
+      yourTable: 'Tu mesa', freeChair: 'Invitar', you: 'Tú',
+    },
     myTable: {
       waiting: 'Sigues sentado en una mesa', playing: 'Tienes una partida en curso', ready: '¡Tu mesa está lista!',
       tournament: 'Partida de torneo', table: 'Mesa',
@@ -1368,6 +1375,13 @@ const dict = {
       forfeit: 'Forfeit the game',
       forfeitSub: "A bot finishes it for you, you lose {xp} XP and you can't come back. Your bet stays on the table. You're free to play another game.",
       stay: 'Keep playing',
+    },
+    // The look «El patio»: words that only its pictures need.
+    patio: {
+      tagline: 'DOMINICAN DOMINOES',
+      merry: 'MERRY CHRISTMAS!', aguinaldo: 'Holiday gift',
+      yourChair: 'Your chair', keeps: 'Holding your chair', invitesYou: 'invites you to their table',
+      yourTable: 'Your table', freeChair: 'Invite', you: 'You',
     },
     myTable: {
       waiting: "You're still sitting at a table", playing: 'You have a game in progress', ready: 'Your table is ready!',
