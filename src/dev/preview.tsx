@@ -19,6 +19,7 @@ import { CodeSheet, CoinsSheet, CustomForm, InGameSheet, MainScreen, NamePrompt,
 import { OnlineTable, Pregame, ProfileCard } from '../ui/RoomScreen';
 import { ChestReveal, ChestSlots } from '../ui/Chests';
 import { ShopTab } from '../ui/Shop';
+import { PracticeTable } from '../ui/PracticeTable';
 import { TableView, type ChatBubbles } from '../ui/TableView';
 import { InstallSheet } from '../ui/MainScreen';
 import type { InstallKind } from '../lib/install';
@@ -498,6 +499,8 @@ function Screen({ s }: { s: string }) {
   if (s === 'board-motion') return <BoardDesignPreview auto />;
   if (s === 'board-design') return <BoardDesignPreview />;
   if (s === 'board-focus') return <BoardDesignPreview focus />;
+  // practica | practica-1v1 | practica-ffa: a game against the bots with my picture; add -sin-foto for no picture.
+  if (s.startsWith('practica')) return <PracticeTable mode={s.includes('1v1') ? '1v1' : s.includes('ffa') ? 'ffa' : '2v2'} avatar={s.includes('sin-foto') ? null : profile.avatar_url} onExit={noop} />;
   if (s.startsWith('arcade')) return <ArcadePreview s={s} />;
   if (s === 'spectator-chat' || s === 'spectator-chat-sponsored') return <SpectatorChatTablePreview sponsored={s.endsWith('sponsored')} />;
   if (s === 'player-spectator-chat') return <SpectatorChatTablePreview player sponsored />;

@@ -205,7 +205,7 @@ export function Online() {
 
   const screen = ((): ReactNode => {
     if (loading) return <Loading />;
-    if (view.kind === 'practice') return <PracticeTable key={`${view.mode}${view.ruleset}`} mode={view.mode} ruleset={view.ruleset} onExit={() => setView(home)} />;
+    if (view.kind === 'practice') return <PracticeTable key={`${view.mode}${view.ruleset}`} mode={view.mode} ruleset={view.ruleset} avatar={profile?.avatar_url} onExit={() => setView(home)} />;
 
     if (!session) {
       if (view.kind === 'signin') return <SignIn onBack={() => setView(home)} />;

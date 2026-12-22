@@ -14,8 +14,11 @@ const ME: Seat = 0;
 const NAMES = ['', 'Chelo', 'Yuly', 'Papo'];
 const pick = <T,>(xs: T[]) => xs[Math.floor(Math.random() * xs.length)];
 
-/** Offline game against bots, played entirely in the browser (Arcade: the bots use their powers too). */
-export function PracticeTable({ mode, ruleset = 'traditional', onExit }: { mode: Mode; ruleset?: Ruleset; onExit: () => void }) {
+/**
+ * Offline game against bots, played entirely in the browser (Arcade: the bots use their powers too).
+ * `avatar` is my profile picture when I'm signed in; without one my seat shows my initial.
+ */
+export function PracticeTable({ mode, ruleset = 'traditional', avatar = null, onExit }: { mode: Mode; ruleset?: Ruleset; avatar?: string | null; onExit: () => void }) {
   const { t } = useI18n();
   const arcade = ruleset === 'arcade';
   const fresh = useCallback(() => newGame(Math.random, arcade ? arcadeRules() : publicRules(mode)), [mode, arcade]);
@@ -106,7 +109,7 @@ export function PracticeTable({ mode, ruleset = 'traditional', onExit }: { mode:
       myHand={game.hands[ME]}
       mySeat={ME}
       names={NAMES}
-      avatars={[null, '/images/papo-avatar.webp', '/images/yuly-avatar.webp', '/images/papo-avatar.webp']}
+      avatars={[avatar, '/images/papo-avatar.webp', '/images/yuly-avatar.webp', '/images/papo-avatar.webp']}
       onPlay={(m) => setGame((g) => applyMove(g, m))}
       onNextHand={() => setGame((g) => nextHand(g))}
       onExit={onExit}
