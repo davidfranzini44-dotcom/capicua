@@ -982,6 +982,8 @@ button.spectator-sponsor-mini { cursor: pointer; }
 /* (the longer selector outranks the «playable» pop, which would show that ficha early) */
 .table-dealing .hand-tile, .table-redesign.table-dealing .hand-tile.playable:not(.selected) { animation: deal-land .01s linear both; animation-delay: var(--deal-at, 0ms); }
 .table-dealing .hand-tile > * { animation: deal-face-up .16s ease-out both; animation-delay: var(--deal-at, 0ms); }
+/* «La mesa está lista» waits for the fichas to leave the middle: it would peek out from behind the pile. */
+.table-dealing .opening-move > span { visibility: hidden; }
 @keyframes deal-land { from { opacity: 0; } to { opacity: 1; } }
 @keyframes deal-face-up { from { transform: perspective(300px) rotateY(88deg); } to { transform: none; } }
 @media (prefers-reduced-motion: reduce) {
