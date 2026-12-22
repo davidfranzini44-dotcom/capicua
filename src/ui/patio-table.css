@@ -113,8 +113,25 @@ html[data-look=patio] .table-redesign .offline-tag { color: #b3261e; font-family
     width: 19px; height: 19px; display: grid; place-items: center; border-radius: 50%;
     background: #fff; box-shadow: 0 0 0 1.5px var(--p-red), 0 1px 2px rgba(0,0,0,.35); font-size: 11px; line-height: 1;
   }
+  /* Same for «se fue un momento»: the 💤 leaves the name and sits by the avatar, so the plate keeps the whole name. */
+  html[data-look=patio] .table-focus .seat.away .seat-name::after { content: none; }
+  html[data-look=patio] .table-focus .seat.away::after {
+    content: '💤'; position: absolute; z-index: 3; top: -3px; left: calc(50% - var(--p-av) / 2 - 9px);
+    font-size: 13px; line-height: 1; pointer-events: none;
+  }
 }
 html[data-look=patio] .table-redesign .seat.away { opacity: .7; }
+/* «El servidor está jugando por ti»: a gold notice card; the old dark banner left its text ink-on-brown here. */
+html[data-look=patio] .away-banner {
+  background: #fff3cf; border: 0; color: var(--p-ink); font-family: var(--p-num);
+  box-shadow: 0 3px 0 var(--p-goldD), inset 0 0 0 2px var(--p-gold), 0 10px 20px rgba(0,0,0,.3);
+}
+html[data-look=patio] .away-banner span { font-weight: 800; line-height: 1.2; }
+html[data-look=patio] .away-banner small { color: var(--p-soft); opacity: 1; font: 700 .76rem/1.25 var(--p-label); }
+/* Tall phones have two-line name plates right where the banner used to land: it sits just under them. */
+@media (min-height: 641px) and (max-width: 699px) {
+  html[data-look=patio] .away-banner { top: calc(220px + env(safe-area-inset-top)); }
+}
 html[data-look=patio] .table-redesign .bubble { font-family: var(--p-num); box-shadow: 0 3px 0 rgba(0,0,0,.18), 2px 4px 6px rgba(0,0,0,.3); padding: 4px 10px 2px; }
 html[data-look=patio] .table-redesign .bubble.chat { background: var(--p-chalkY); color: #3d2900; }
 html[data-look=patio] .turn-arrow path { fill: var(--p-gold); stroke: #4a2b00; }
