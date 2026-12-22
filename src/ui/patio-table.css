@@ -44,8 +44,8 @@ html[data-look=patio] .table-header .pot { color: var(--p-chalkY); font: 800 12p
 html[data-look=patio] .table-header .watchers { color: var(--p-chalkB); }
 /* The 🔥 streak is pinned on the frame's corner, so the side's name keeps its whole line. */
 html[data-look=patio] .table-header .scores:not(.ffa) .score { position: relative; }
-html[data-look=patio] .table-header .scores:not(.ffa) .score-streak { position: absolute; top: -12px; left: -6px; margin: 0; font-family: var(--p-num); box-shadow: 0 2px 0 rgba(0,0,0,.3); }
-html[data-look=patio] .table-header .scores:not(.ffa) .score.them .score-streak { left: auto; right: -6px; }
+html[data-look=patio] .table-header .scores:not(.ffa) .score-streak { position: absolute; top: -14px; left: -12px; margin: 0; font-family: var(--p-num); box-shadow: 0 2px 0 rgba(0,0,0,.3); }
+html[data-look=patio] .table-header .scores:not(.ffa) .score.them .score-streak { left: auto; right: -12px; }
 html[data-look=patio] .table-focus .table-header { padding-bottom: 5px; }
 html[data-look=patio] .table-header .stars i { color: rgba(245,242,231,.26); text-shadow: none; }
 html[data-look=patio] .table-header .stars i.on { color: #ffd23f; text-shadow: 0 0 8px #ffd23f88; }
@@ -134,29 +134,48 @@ html[data-look=patio] .table-share {
   box-shadow: 0 3px 0 var(--p-ivE), inset 0 2px 0 #fff, 2px 4px 6px rgba(0,0,0,.3);
 }
 
-/* The moment: ¡Capicúa! (and the passes) on a wooden board, the points on a coin of their own. */
+/* The moment: ¡Capicúa! (and the passes) on a wooden board hung a little crooked, the points on
+   a gold coin at its corner, and who made it chalked underneath. */
 html[data-look=patio] .bonus-card {
-  padding: 8px 26px 10px; border: 0; border-radius: 16px; background: var(--p-wood-bg);
-  box-shadow: inset 0 2px 0 rgba(255,255,255,.35), inset 0 -4px 0 rgba(60,32,12,.5), 0 10px 22px rgba(0,0,0,.5), 0 0 0 4px rgba(255,224,125,.55);
+  position: relative; gap: 0; padding: 12px 34px 14px; border: 0; border-radius: 16px; background: var(--p-wood-bg); max-width: 92%;
+  box-shadow: inset 0 2px 0 rgba(255,255,255,.35), inset 0 -5px 0 rgba(60,32,12,.5), 0 12px 24px rgba(0,0,0,.5), 0 0 0 4px rgba(255,224,125,.55);
 }
-html[data-look=patio] .bonus-card.theirs { box-shadow: inset 0 2px 0 rgba(255,255,255,.35), inset 0 -4px 0 rgba(60,32,12,.5), 0 10px 22px rgba(0,0,0,.5), 0 0 0 4px rgba(255,161,151,.6); }
-html[data-look=patio] .bonus-title { font: 800 clamp(1.7rem, 8.4vw, 2.7rem)/1.05 var(--p-num); color: #fff8e6; text-shadow: 0 3px 0 rgba(74,40,12,.75); padding-top: 4px; }
-html[data-look=patio] .bonus-card.theirs .bonus-title { color: #ffe1db; text-shadow: 0 3px 0 rgba(74,40,12,.75); }
-html[data-look=patio] .bonus-who { align-items: center; font: 800 .98rem/1.1 var(--p-label); color: #fff3d9; }
+html[data-look=patio] .bonus-card.theirs { box-shadow: inset 0 2px 0 rgba(255,255,255,.35), inset 0 -5px 0 rgba(60,32,12,.5), 0 12px 24px rgba(0,0,0,.5), 0 0 0 4px rgba(255,161,151,.6); }
+html[data-look=patio] .bonus-title { font: 800 clamp(2.1rem, 11.5vw, 3.4rem)/1 var(--p-num); color: #fff8e6; text-shadow: 0 3px 0 rgba(74,40,12,.8), 0 6px 10px rgba(40,20,5,.35); padding-top: 6px; }
+html[data-look=patio] .bonus-card.theirs .bonus-title { color: #ffe1db; text-shadow: 0 3px 0 rgba(74,40,12,.8); }
+html[data-look=patio] .bonus-who {
+  align-items: center; justify-content: center; margin-top: 6px; padding: 3px 14px 1px; border-radius: 9px;
+  background: var(--p-slate); box-shadow: inset 0 0 0 2px rgba(0,0,0,.25);
+  font: 400 1.25rem/1.2 var(--p-chalkfont); color: var(--p-chalkY); letter-spacing: .02em;
+}
+html[data-look=patio] .bonus-card.theirs .bonus-who { color: var(--p-chalkR); }
 html[data-look=patio] .bonus-who strong {
-  font: 800 1.2rem/1 var(--p-num); color: #4a2b00; padding: 6px 10px 3px; border-radius: 99px;
-  background: radial-gradient(circle at 34% 26%, #ffe89a, #f6b530 62%); box-shadow: 0 3px 0 var(--p-goldD);
+  position: absolute; right: -16px; bottom: -22px; width: 62px; height: 62px; display: grid; place-items: center; padding-top: 3px;
+  font: 800 1.35rem/1 var(--p-num); color: #4a2b00; border-radius: 50%;
+  background: radial-gradient(circle at 34% 26%, #fff0a8, #f6b530 58%, #e39a1a); box-shadow: 0 4px 0 var(--p-goldD), 0 8px 12px rgba(0,0,0,.4), inset 0 0 0 3px rgba(255,255,255,.35);
+  transform: rotate(8deg);
 }
 html[data-look=patio] .bonus-card.theirs .bonus-who strong { color: #4a2b00; }
+@media (prefers-reduced-motion: no-preference) {
+  html[data-look=patio] .bonus-card { animation-name: p-bonus-pop; }
+}
+@keyframes p-bonus-pop {
+  0% { opacity: 0; transform: scale(.4) rotate(-9deg); }
+  12% { opacity: 1; transform: scale(1.12) rotate(-1deg); }
+  20% { transform: scale(1) rotate(-3deg); }
+  72% { opacity: 1; transform: translateY(0) scale(1) rotate(-3deg); }
+  100% { opacity: 0; transform: translateY(-26px) scale(.92) rotate(-3deg); }
+}
 
 /* ---------- my side: the hand on its rack, the turn bar between two round buttons ---------- */
 html[data-look=patio] .table-focus .my-area { border: 0; border-radius: 0; background: none; box-shadow: none; }
-html[data-look=patio] .table-redesign .hand { position: relative; }
-html[data-look=patio] .table-redesign .my-area:not(.watching) > .hand::before {
-  content: ""; position: absolute; left: 3%; right: 3%; bottom: -7px; height: 30px; border-radius: 9px;
+/* The rack is as long as the hand, and is not there when the hand is empty. */
+html[data-look=patio] .table-redesign .hand-rows { position: relative; z-index: 0; }
+html[data-look=patio] .table-redesign .my-area:not(.watching) .hand-rows::before {
+  content: ""; position: absolute; z-index: -1; left: -12px; right: -12px; bottom: -7px; height: 30px; border-radius: 9px;
   background: var(--p-wood-bg); box-shadow: inset 0 2px 0 rgba(255,255,255,.3), inset 0 -3px 0 rgba(60,32,12,.45), var(--p-castS);
 }
-html[data-look=patio] .table-redesign .hand-rows { position: relative; }
+html[data-look=patio] .table-redesign .my-area:not(.watching) .hand-rows:empty::before { display: none; }
 html[data-look=patio] .table-focus .hand-tile { filter: drop-shadow(0 2px 0 rgba(120,100,60,.55)) drop-shadow(2px 4px 3px rgba(28,40,52,.3)); }
 html[data-look=patio] .table-focus .hand-tile.playable { filter: drop-shadow(0 0 3px #f6b530) drop-shadow(0 0 1px #f6b530) drop-shadow(2px 4px 3px rgba(28,40,52,.35)); }
 html[data-look=patio] .table-focus .hand-tile.selected { filter: drop-shadow(0 0 5px #f6b530) drop-shadow(0 0 2px #f6b530) drop-shadow(2px 7px 5px rgba(28,40,52,.4)); }
@@ -170,6 +189,7 @@ html[data-look=patio] .table-redesign .my-area:not(.watching) > .table-instructi
   background: var(--p-go-bg); color: #fff; text-shadow: 0 1.5px 0 rgba(0,0,0,.2); box-shadow: 0 4px 0 var(--p-goD), inset 0 2px 0 rgba(255,255,255,.35), var(--p-castS);
 }
 html[data-look=patio] .table-redesign .my-area:not(.watching) > .table-instruction.notice { background: #fff3c4; color: #5a3d00; box-shadow: 0 4px 0 var(--p-goldD), inset 0 0 0 2px var(--p-gold), var(--p-castS); text-shadow: none; }
+html[data-look=patio] .table-redesign .my-area:not(.watching) > .table-instruction.quiet { background: none; box-shadow: none; }
 html[data-look=patio] .table-instruction .urgent { color: #b3261e; }
 html[data-look=patio] .table-instruction.my-turn .urgent { color: #ffe07d; }
 html[data-look=patio] .table-cancel { background: rgba(0,0,0,.16); color: inherit; }
@@ -201,7 +221,7 @@ html[data-look=patio] .watch-lobby li { background: rgba(255,250,240,.9); color:
 html[data-look=patio] .table-settings { border: 6px solid var(--p-w2); background: var(--p-slate-bg); color: var(--p-chalk); box-shadow: var(--p-slate-sh), 0 18px 40px rgba(0,0,0,.5); }
 html[data-look=patio] .table-settings::backdrop { background: rgba(28,34,30,.62); }
 html[data-look=patio] .table-settings h2 { font: 400 1.9rem/1 var(--p-chalkfont); color: var(--p-chalkY); }
-html[data-look=patio] .table-settings label { font: 800 .98rem/1.2 var(--p-num); margin-bottom: 18px; }
+html[data-look=patio] .table-settings label { font: 800 .98rem/1.2 var(--p-num); margin-block: 16px; }
 html[data-look=patio] .table-settings label small { font: 700 .76rem/1.35 var(--p-label); color: rgba(245,242,231,.74); margin-top: 3px; }
 html[data-look=patio] .table-settings select { background: var(--p-iv); color: var(--p-ink); border: 0; border-radius: 10px; font: 800 .95rem/1 var(--p-num); box-shadow: 0 3px 0 var(--p-ivE); color-scheme: light; }
 html[data-look=patio] .table-settings input { accent-color: var(--p-go); }
@@ -250,7 +270,7 @@ html[data-look=patio] .table-focus.ruleset-arcade .board-wrap { top: 92px; }
   html[data-look=patio] .table-focus .board-wrap, html[data-look=patio] .table-focus.mode-2v2 .board-wrap { top: 30px; bottom: 48px; }
   html[data-look=patio] .table-focus.ruleset-arcade .board-wrap { top: 48px; }
   html[data-look=patio] .table-focus.spectator-layout .board-wrap { bottom: 70px; }
-  html[data-look=patio] .table-redesign .my-area:not(.watching) > .hand::before { height: 22px; bottom: -5px; }
+  html[data-look=patio] .table-redesign .my-area:not(.watching) .hand-rows::before { height: 22px; bottom: -5px; left: -8px; right: -8px; }
 }
 @media (max-width: 359px) {
   html[data-look=patio] .table-header .score b { font-size: 26px; }
@@ -258,4 +278,99 @@ html[data-look=patio] .table-focus.ruleset-arcade .board-wrap { top: 92px; }
   html[data-look=patio] .table-redesign .seat-name { font-size: 12px; }
   html[data-look=patio] .table-redesign .seat-info { padding-inline: 5px; }
   html[data-look=patio] .table-redesign:not(.mode-1v1) .seat-info { max-width: calc(100% - 3px); }
+}
+
+/* ---------- the hand's result (a slate sheet) ---------- */
+html[data-look=patio] .sheet .who { font: 800 1.05rem/1.25 var(--p-num); text-align: center; }
+html[data-look=patio] .sheet .gain span { font: 800 1rem/1 var(--p-label); color: var(--p-chalk); }
+html[data-look=patio] .sheet .gain b { font: 400 2.6rem/.95 var(--p-chalkfont); color: var(--p-chalkY); }
+html[data-look=patio] .sheet.bad .gain b { color: var(--p-chalkR); }
+html[data-look=patio] .sheet .gain small { font: 800 .8rem/1.3 var(--p-label); }
+html[data-look=patio] .sheet .final { font: 400 1.5rem/1.2 var(--p-chalkfont); color: var(--p-chalk); }
+html[data-look=patio] .sheet .standings { font: 800 1rem/1.9 var(--p-num); }
+html[data-look=patio] .pollona { background: var(--p-red); font: 800 1.05rem/1.2 var(--p-num); box-shadow: 0 3px 0 var(--p-redD); padding: 6px 14px 3px; }
+html[data-look=patio] .reveal li { background: rgba(245,242,231,.07); box-shadow: inset 0 0 0 1px rgba(245,242,231,.08); border-left-width: 4px; }
+html[data-look=patio] .reveal li.us { border-left-color: var(--p-us); }
+html[data-look=patio] .reveal li.them { border-left-color: var(--p-them); }
+html[data-look=patio] .rname { font: 800 .9rem/1.15 var(--p-num); }
+html[data-look=patio] .reveal b { font: 800 1.05rem/1 var(--p-num); }
+html[data-look=patio] .rready { background: var(--p-go); color: #fff; }
+html[data-look=patio] .ready-wait { background: rgba(47,170,105,.18); border: 2px solid rgba(47,170,105,.6); font-family: var(--p-num); }
+html[data-look=patio] .ready-clock { font-family: var(--p-label); font-weight: 800; }
+html[data-look=patio] .contrib { font-family: var(--p-label); font-weight: 800; }
+html[data-look=patio] .contrib caption { font: 800 .78rem/1.3 var(--p-label); letter-spacing: .06em; }
+html[data-look=patio] .contrib td b, html[data-look=patio] .contrib td { font-family: var(--p-num); }
+html[data-look=patio] .contrib tr.us th { box-shadow: inset 4px 0 0 var(--p-us); }
+html[data-look=patio] .contrib tr.them th { box-shadow: inset 4px 0 0 var(--p-them); }
+html[data-look=patio] .contrib tr.us .cbar i { background: var(--p-us); }
+html[data-look=patio] .contrib tr.them .cbar i { background: var(--p-them); }
+html[data-look=patio] .cname { font-family: var(--p-num); }
+
+/* ---------- end of the game: the slate, who brought what, what you take home ---------- */
+html[data-look=patio] .gameover-backdrop, html[data-look=patio] .gameover-backdrop.won, html[data-look=patio] .gameover-backdrop.lost {
+  background: var(--p-floor); background-color: #e9e2d0; padding: 14px 12px 16px;
+}
+html[data-look=patio] .gameover { gap: 10px; }
+html[data-look=patio] .p-go-slate {
+  width: 100%; display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 12px 12px 12px;
+  border: 7px solid var(--p-w2); border-radius: 18px; background: var(--p-slate-bg); box-shadow: var(--p-slate-sh), var(--p-cast);
+}
+html[data-look=patio] .go-trophy { font-size: 2.6rem; filter: drop-shadow(0 3px 5px rgba(0,0,0,.4)); margin-top: -2px; }
+html[data-look=patio] .go-title {
+  margin-top: -8px; font: 400 clamp(2.5rem, 13.5vw, 3.5rem)/1 var(--p-chalkfont); color: var(--p-chalkY); -webkit-text-stroke: 0; text-shadow: none; letter-spacing: .02em;
+}
+html[data-look=patio] .lost .go-title { color: var(--p-chalk); -webkit-text-stroke: 0; text-shadow: none; }
+html[data-look=patio] .second .go-title { color: var(--p-chalkB); }
+html[data-look=patio] .p-go-slate .fine { background: none; color: rgba(245,242,231,.8); padding: 0; }
+html[data-look=patio] .p-go-duel { width: 100%; display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: start; gap: 6px; margin-top: 2px; }
+html[data-look=patio] .p-go-side { min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 2px; }
+html[data-look=patio] .p-go-side > span { max-width: 100%; overflow-wrap: anywhere; text-align: center; font: 400 1.35rem/1.05 var(--p-chalkfont); }
+html[data-look=patio] .p-go-side > b { font: 400 clamp(3.4rem, 19vw, 4.6rem)/.86 var(--p-chalkfont); padding-top: 4px; }
+html[data-look=patio] .p-go-side.us { color: var(--p-chalkB); }
+html[data-look=patio] .p-go-side.them { color: var(--p-chalkR); }
+html[data-look=patio] .p-go-side .stars { font-size: 26px; margin: 10px 0; }
+html[data-look=patio] .p-tally { display: block; height: 24px; max-width: 100%; margin-top: 4px; fill: none; stroke: currentColor; stroke-width: 3.2; stroke-linecap: round; }
+html[data-look=patio] .p-go-mid { align-self: center; display: flex; flex-direction: column; align-items: center; color: var(--p-chalk); padding-inline: 2px; }
+html[data-look=patio] .p-go-mid small { font: 400 1.05rem/1.1 var(--p-chalkfont); opacity: .9; }
+html[data-look=patio] .p-go-mid b { font: 400 1.6rem/1 var(--p-chalkfont); }
+html[data-look=patio] .p-go-slate .go-scores li { background: rgba(245,242,231,.07); font: 400 1.35rem/1.1 var(--p-chalkfont); animation: none; }
+html[data-look=patio] .p-go-slate .go-scores li.me { background: rgba(255,224,125,.14); border: 2px dashed var(--p-chalkY); }
+html[data-look=patio] .p-go-slate .go-place { font-family: var(--p-chalkfont); color: var(--p-chalkY); }
+html[data-look=patio] .p-go-slate .go-scores b { font: 400 1.7rem/1 var(--p-chalkfont); }
+html[data-look=patio] .p-go-slate .go-stats { margin-top: 6px; padding-top: 8px; border-top: 2px dashed rgba(245,242,231,.25); gap: 4px; }
+html[data-look=patio] .p-go-slate .go-stats div { background: none; padding: 0 2px; }
+html[data-look=patio] .p-go-slate .go-stats b { font: 400 1.5rem/1 var(--p-chalkfont); color: var(--p-chalk); }
+html[data-look=patio] .p-go-slate .go-stats em { font-size: 1rem; opacity: .7; }
+html[data-look=patio] .p-go-slate .go-stats small { font: 800 .62rem/1.2 var(--p-label); text-transform: uppercase; letter-spacing: .04em; color: rgba(245,242,231,.72); }
+html[data-look=patio] .p-go-contrib { width: 100%; padding: 10px 10px 8px; }
+html[data-look=patio] .p-go-contrib:empty { display: none; }
+html[data-look=patio] .p-go-contrib .contrib { margin: 0; border-spacing: 0; color: var(--p-ink); }
+html[data-look=patio] .p-go-contrib .contrib caption { color: var(--p-ink); font: 800 1rem/1.2 var(--p-num); text-transform: none; letter-spacing: 0; padding: 0 2px 4px; }
+html[data-look=patio] .p-go-contrib .contrib thead th { color: var(--p-soft); font: 800 .72rem/1.2 var(--p-label); padding-bottom: 4px; }
+html[data-look=patio] .p-go-contrib .cname { flex-wrap: wrap; overflow-wrap: normal; }
+html[data-look=patio] .p-go-contrib .contrib td, html[data-look=patio] .p-go-contrib .contrib tbody th { background: none; border-top: 1.5px solid rgba(42,33,24,.12); padding-block: 8px; border-radius: 0; }
+html[data-look=patio] .p-go-contrib .contrib tr.mvp th, html[data-look=patio] .p-go-contrib .contrib tr.mvp td { background: #fdeeb6; }
+html[data-look=patio] .p-go-contrib .contrib td b { font-size: 1.1rem; }
+html[data-look=patio] .p-go-contrib .cbar { background: rgba(42,33,24,.12); height: 4px; }
+html[data-look=patio] .p-go-contrib .ccap { color: var(--p-goldD); }
+html[data-look=patio] .reward {
+  --text: var(--p-ink); color: var(--p-ink); border: 0; border-radius: 14px; background: var(--p-iv-bg);
+  box-shadow: 0 4px 0 var(--p-ivE), inset 0 2px 0 #fff, var(--p-castS);
+}
+html[data-look=patio] .reward b { font: 800 1.2rem/1 var(--p-num); padding-top: 3px; }
+html[data-look=patio] .reward.xp b { color: var(--p-goD); }
+html[data-look=patio] .reward.xp small { color: #fff; background: #d9820c; padding: 3px 8px 1px; border-radius: 99px; font-family: var(--p-num); text-transform: none; font-size: .72rem; }
+html[data-look=patio] .reward.chips.up b { color: var(--p-goD); }
+html[data-look=patio] .reward.chips.down b { color: #b3261e; }
+html[data-look=patio] .reward.chest b { font: 800 .8rem/1.2 var(--p-num); }
+html[data-look=patio] .bet-won { color: var(--p-goD); font-family: var(--p-num); font-weight: 800; }
+html[data-look=patio] .gameover .sponsor-credit { color: var(--p-soft); }
+html[data-look=patio] .gameover .sponsor-credit b { color: var(--p-ink); }
+html[data-look=patio] .gameover .sheet-actions { width: 100%; }
+html[data-look=patio] .gameover .sheet-actions .btn { flex: 1 1 130px; }
+html[data-look=patio] .gameover .sheet-actions .btn.primary { flex: 1 1 100%; min-height: 54px; font-size: 1.2rem; }
+@media (max-height: 640px) {
+  html[data-look=patio] .go-trophy { font-size: 2rem; }
+  html[data-look=patio] .p-go-slate { padding: 8px 10px 10px; gap: 4px; border-width: 6px; }
+  html[data-look=patio] .p-go-side > b { font-size: 3.2rem; }
 }

@@ -412,6 +412,10 @@ export function TableView(props: TableViewProps) {
   const closedEnd = myTurn ? lockedFor(view, mySeat) : null;
   const lockNote = closedEnd ? `${t.arcade.lockedYou.replace('{end}', closedEnd === 'L' ? t.arcade.left : t.arcade.right)} · ` : '';
 
+  // El patio draws the status line as a bar: with nothing to say there is no bar.
+  const nothingToSay = !notice && !arcadeNotice && !callArmed && !lockNote && !pending && !finisher && !stuck && !status
+    && !(myTurn && myMoves.length > 0) && !(playing && secondsLeft !== null);
+
   /** Marker spot for a seat when "who played each tile" is on. */
   const ownerOf = showOwners ? (s: Seat) => ownerRole(mode, mySeat, s) : null;
 
@@ -649,7 +653,7 @@ export function TableView(props: TableViewProps) {
             onLock={(lock) => setDraft({ ...(draft as Extract<Draft, { power: 'candado' }>), lock })}
             onConfirm={confirmDraft} onCancel={() => setDraft(null)} />
         ) : (
-        <div className={`table-instruction ${notice || arcadeNotice || callArmed ? 'notice' : ''} ${myTurn ? 'my-turn' : ''}`} role="status" aria-live="polite">
+        <div className={`table-instruction ${notice || arcadeNotice || callArmed ? 'notice' : ''} ${myTurn ? 'my-turn' : ''} ${nothingToSay ? 'quiet' : ''}`} role="status" aria-live="polite">
           {notice || arcadeNotice || (callArmed ? <Say long={t.arcade.callPass.armed} short={t.arcade.callPass.armedShort} /> : (
             // One inline run, so the 🔒 stays on the text's line instead of wrapping as its own item.
             <span>
@@ -1167,6 +1171,27 @@ function Contributions({ view, mySeat, name }: { view: PublicState; mySeat: Seat
   );
 }
 
+/** Hands won, the way they are kept on a slate: strokes in fives, the fifth across. */
+function Tally({ n }: { n: number }) {
+  const shown = Math.min(n, 15);
+  const groups = Math.ceil(shown / 5);
+  if (!shown) return <span className="p-tally" aria-hidden />;
+  return (
+    <svg className="p-tally" viewBox={`0 0 ${groups * 34 - 6} 24`} width={groups * 34 - 6} height="24" aria-hidden="true">
+      {Array.from({ length: groups }, (_, g) => {
+        const k = Math.min(5, shown - g * 5);
+        const x = g * 34;
+        return (
+          <g key={g}>
+            {Array.from({ length: Math.min(k, 4) }, (_, i) => <path key={i} d={`M${x + 3 + i * 6.5} ${3 + (i % 2)}L${x + 4 + i * 6.5} ${21 - (i % 2)}`} />)}
+            {k === 5 && <path d={`M${x} ${16}L${x + 27} ${7}`} />}
+          </g>
+        );
+      })}
+    </svg>
+  );
+}
+
 /** End of the game: celebration (or commiseration) plus a summary of how it went. */
 function GameOver({ view, mySeat, name, endActions, note, showXp, rivalBonus = 0, credit, watching }: {
   view: PublicState; mySeat: Seat; name: (s: Seat) => string; endActions: ReactNode; note?: ReactNode; showXp?: boolean;
@@ -1192,33 +1217,63 @@ function GameOver({ view, mySeat, name, endActions, note, showXp, rivalBonus = 0
     : won ? (mode === '2v2' ? t.weWon : t.youWon) : second ? t.second : mode === '2v2' ? t.weLost : t.youLost;
   const sideName = (side: number) => (mode === '2v2' ? (side === mySide ? t.us : t.them) : name(side as Seat));
 
+  const head = (
+    <>
+      <div className="go-trophy">{won ? '🏆' : second ? '🥈' : '🤝'}</div>
+      <h2 className="go-title">{title}</h2>
+      {pollona && <div className="pollona">{t.pollona}</div>}
+      {!won && !second && <p className="fine">{t.summary.nextOne}</p>}
+    </>
+  );
+  const scoreList = (
+    <ol className="go-scores">
+      {order.map((x, i) => (
+        <li key={x.side} className={x.side === mySide ? 'me' : ''}>
+          <span className="go-place">{i + 1}</span>
+          <span className="go-name">{sideName(x.side)}</span>
+          {view.arcade ? <Stars n={x.score} label={sideName(x.side)} /> : <b>{x.score}</b>}
+        </li>
+      ))}
+    </ol>
+  );
+  const stats = (
+    <div className="go-stats">
+      <div><b>{view.handNo}</b><small>{t.summary.hands}</small></div>
+      <div><b>{capicuas}<em> / {theirCapicuas}</em></b><small>{t.stats.capicuas}</small></div>
+      <div><b>{view.tally.tranques[mySide]}</b><small>{t.summary.tranquesWon}</small></div>
+      <div><b>{view.tally.hands[mySide]}</b><small>{t.summary.handsWon}</small></div>
+    </div>
+  );
+  // El patio: the two sides face each other on the slate, hands won as chalk marks under each.
+  const other = mySide === 0 ? 1 : 0;
+  const duelSide = (side: number, cls: string) => (
+    <div className={`p-go-side ${cls}`}>
+      <span>{sideName(side)}</span>
+      {view.arcade ? <Stars n={view.scores[side]} label={sideName(side)} /> : <b>{view.scores[side]}</b>}
+      <Tally n={view.tally.hands[side]} />
+    </div>
+  );
+
   return (
     <div className={`gameover-backdrop ${won ? 'won' : second ? 'second' : 'lost'}`}>
       {won && <Confetti />}
       <div className="gameover">
-        <div className="go-trophy">{won ? '🏆' : second ? '🥈' : '🤝'}</div>
-        <h2 className="go-title">{title}</h2>
-        {pollona && <div className="pollona">{t.pollona}</div>}
-        {!won && !second && <p className="fine">{t.summary.nextOne}</p>}
+        {PATIO ? (
+          <div className="p-slate p-go-slate">
+            {head}
+            {mode === 'ffa' ? scoreList : (
+              <div className="p-go-duel">
+                {duelSide(mySide, 'us')}
+                <div className="p-go-mid">{view.arcade ? <span className="arcade-label">⚡ ARCADE</span> : <><small>{t.targetLbl}</small><b>{view.rules.target}</b></>}</div>
+                {duelSide(other, 'them')}
+              </div>
+            )}
+            {stats}
+          </div>
+        ) : <>{head}{scoreList}{stats}</>}
 
-        <ol className="go-scores">
-          {order.map((x, i) => (
-            <li key={x.side} className={x.side === mySide ? 'me' : ''}>
-              <span className="go-place">{i + 1}</span>
-              <span className="go-name">{sideName(x.side)}</span>
-              {view.arcade ? <Stars n={x.score} label={sideName(x.side)} /> : <b>{x.score}</b>}
-            </li>
-          ))}
-        </ol>
-
-        <div className="go-stats">
-          <div><b>{view.handNo}</b><small>{t.summary.hands}</small></div>
-          <div><b>{capicuas}<em> / {theirCapicuas}</em></b><small>{t.stats.capicuas}</small></div>
-          <div><b>{view.tally.tranques[mySide]}</b><small>{t.summary.tranquesWon}</small></div>
-          <div><b>{view.tally.hands[mySide]}</b><small>{t.summary.handsWon}</small></div>
-        </div>
-
-        <Contributions view={view} mySeat={mySeat} name={name} />
+        {PATIO ? <div className="p-card p-go-contrib"><Contributions view={view} mySeat={mySeat} name={name} /></div>
+          : <Contributions view={view} mySeat={mySeat} name={name} />}
 
         <div className="go-rewards">
           {showXp && <div className="reward xp"><span>⭐</span><b>+{xp} XP</b>{won && rivalBonus > 0 && <small>{t.summary.rivalBonus.replace('{xp}', String(rivalBonus))}</small>}</div>}

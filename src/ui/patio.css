@@ -76,7 +76,7 @@ html[data-look=patio] body { background: var(--p-floor); background-color: var(-
 /* Sides: blue for mine, red for theirs (and two more in free-for-all); chalk versions on a slate. */
 html[data-look=patio] { --p-us: var(--p-blue); --p-them: var(--p-red); --p-c3: #2faa69; --p-c4: #e39a1a; }
 html[data-look=patio] :is(.sheet, .p-slate, .table-settings, .scores) { --p-us: var(--p-chalkB); --p-them: var(--p-chalkR); --p-c3: #8be8b4; --p-c4: var(--p-chalkY); }
-html[data-look=patio] :is(.sheet, .p-slate, .p-felt, .felt, .p-wood, .my-table, .table-settings, .reveal-backdrop, .gameover-backdrop) {
+html[data-look=patio] :is(.sheet, .p-slate, .p-felt, .felt, .p-wood, .my-table, .table-settings, .reveal-backdrop) {
   --text: var(--p-chalk); --muted: rgba(245,242,231,.76); --us: var(--p-chalkY); --them: var(--p-chalkR);
   color: var(--p-chalk); color-scheme: dark;
 }
