@@ -5,6 +5,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
 import type { DealPlan } from '../lib/dealFx';
 import { playDealSfx } from '../lib/sfx';
+import { navidadDeal } from '../lib/navidadSfx';
 
 /** Size of a ficha in the shuffle, before it is scaled to where it lands. */
 const W = 22;
@@ -79,8 +80,13 @@ export function DealAnimation({ plan, seats, onDone }: Props) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // The rattle of the shuffle and a tick for each ficha dealt; cut short if the animation is.
-  useEffect(() => playDealSfx(plan), []); // eslint-disable-line react-hooks/exhaustive-deps
+  // The rattle of the shuffle and a tick for each ficha dealt (in Navidad, sleigh bells over both);
+  // cut short if the animation is.
+  useEffect(() => {
+    const stops = [playDealSfx(plan), navidadDeal(plan.total)];
+    return () => stops.forEach((stop) => stop());
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   // It ends by itself, and at once if the app goes to the background.
   useEffect(() => {

@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { CHIP_PACKS, CHIPS } from '../../supabase/functions/_shared/table.ts';
 import { useI18n } from '../i18n';
 import { api, canClaimDaily, type Profile } from '../lib/supabase';
+import { navidadGift } from '../lib/navidadSfx';
 import { useErrorText } from './common';
 
 const priceLabel = (cents: number) => `US$${(cents / 100).toFixed(2)}`;
@@ -33,7 +34,7 @@ export function ShopTab({ profile, guest, onLinkGoogle }: { profile: Profile; gu
 
       {!guest && (
         <div className="free-row">
-          <button className="free-card" disabled={!daily || !!busy} onClick={() => run('daily', async () => { await api('claim_daily'); })}>
+          <button className="free-card" disabled={!daily || !!busy} onClick={() => run('daily', async () => { await api('claim_daily'); navidadGift(); })}>
             <span>🎁</span><b>+{CHIPS.daily.toLocaleString()}</b><small>{daily ? t.shop.dailyNow : t.shop.dailyDone}</small>
           </button>
           <button className="free-card" disabled={!rescue || !!busy} onClick={() => run('rescue', async () => { await api('rescue'); })}>

@@ -7,6 +7,7 @@ import { gameXp, LEAVER_XP, type PublicState } from '../../supabase/functions/_s
 import { useI18n } from '../i18n';
 import { useTableLook } from '../lib/look';
 import { playSfx, useSfxPref } from '../lib/sfx';
+import { navidadCapicua, navidadWin } from '../lib/navidadSfx';
 import { playEarnSfx, playPowerSfx } from '../lib/arcadeSfx';
 import { draftPickSide, draftTapTile, draftView, startDraft, type Draft } from '../lib/powerDraft';
 import { ArcadeIntro, Charges, PowerBar, PowersPanel, Stars, useArcadeIntro } from './Arcade';
@@ -326,12 +327,14 @@ export function TableView(props: TableViewProps) {
     }
     const afterHit = fx.slam ? SLAM_IMPACT_MS + 260 : 0;
     if (fx.fanfare) playSfx(fx.fanfare, Math.max(delay + 220, afterHit + 120));
+    if (fx.fanfare === 'capicua') navidadCapicua(Math.max(delay + 220, afterHit + 120) + 60);
     if (fx.bonus) {
       const b = fx.bonus;
       if (afterHit) setTimeout(() => setBonus(b), afterHit);
       else setBonus(b);
     }
     if (fx.ending) playSfx(fx.ending, resultDelay);
+    if (fx.ending === 'win') navidadWin(resultDelay + 260);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [fxKey]);
 

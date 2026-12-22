@@ -27,7 +27,7 @@ import type { EntryRow, MatchRow, PairRow, PublicTournament, TournamentHistoryRo
 import type { GameState, Mode } from '../../supabase/functions/_shared/domino.ts';
 import { BoardDesignPreview } from './BoardDesignPreview';
 import { ArcadePreview } from './arcadePreview';
-import { playDealSfx, playSfx, playSynth, preloadSfx, scheduleSynth, type SynthOpts, type SynthSfx } from '../lib/sfx';
+import { playDealSfx, playSfx, playSynth, preloadSfx, scheduleSfx, scheduleSynth, type SynthOpts, type SynthSfx } from '../lib/sfx';
 import { dealPlan } from '../lib/dealFx';
 import type { Sfx } from '../lib/tableFx';
 import { LookContext, type LookState } from '../lib/look';
@@ -282,10 +282,35 @@ const soundLabels: { id: Sfx; label: string; detail: string }[] = [
   { id: 'lose', label: 'Derrota', detail: 'Final discreto' },
 ];
 
-/** Sounds that are always synthesised (no recorded clip): the start-of-hand shuffle and deal. */
-const synthLabels: { id: SynthSfx; label: string; detail: string; opts?: SynthOpts; seconds: number }[] = [
-  { id: 'shuffle', label: 'Barajando', detail: 'Las fichas chocando sobre la mesa', seconds: 1 },
-  { id: 'deal', label: 'Repartiendo', detail: 'Un toque suave por cada ficha', opts: { count: 28, step: 0.03 }, seconds: 1.2 },
+/**
+ * Sounds that are always synthesised (no recorded clip): the start-of-hand shuffle and deal, and the bells of the
+ * Navidad skin. `seconds`: the longest each may last.
+ */
+const synthLabels: { key: string; id: SynthSfx; label: string; detail: string; opts?: SynthOpts; seconds: number; navidad?: boolean }[] = [
+  { key: 'shuffle', id: 'shuffle', label: 'Barajando', detail: 'Las fichas chocando sobre la mesa', seconds: 1 },
+  { key: 'deal', id: 'deal', label: 'Repartiendo', detail: 'Un toque suave por cada ficha', opts: { count: 28, step: 0.03 }, seconds: 1.2 },
+  { key: 'sleigh', id: 'sleigh', label: 'Cascabeles', detail: 'Suenan mientras se baraja y se reparte', opts: { dur: 1.8 }, seconds: 2.2, navidad: true },
+  { key: 'bell', id: 'bell', label: 'Campanitas', detail: 'Encima de ¡Capicúa!', seconds: 1.6, navidad: true },
+  { key: 'bell3', id: 'bell', label: 'Campanas de victoria', detail: 'Tres repiques al ganar la partida', opts: { count: 3 }, seconds: 2.6, navidad: true },
+  { key: 'bellFlourish', id: 'bellFlourish', label: 'Aguinaldo', detail: 'Al recoger el regalo del día', seconds: 1.8, navidad: true },
+];
+/** The Navidad layers as they are heard in the game: on top of the sound they dress. */
+const mixes: { key: string; label: string; detail: string; seconds: number; build: (c: BaseAudioContext, out: AudioNode, t: number) => void; play: () => void }[] = [
+  {
+    key: 'deal+sleigh', label: 'Barajar y repartir con cascabeles', detail: 'Como suena en la mesa en Navidad', seconds: 2.3,
+    build: (c, out, t) => { scheduleSynth('shuffle', c, out, t, { dur: 0.72 }); scheduleSynth('deal', c, out, t + 0.76, { count: 28, step: 0.03 }); scheduleSynth('sleigh', c, out, t, { dur: 1.8 }); },
+    play: () => { playDealSfx(dealPlan([7, 7, 7, 7])); playSynth('sleigh', 0, 1, { dur: 1.8 }); },
+  },
+  {
+    key: 'capicua+bell', label: '¡Capicúa! con campanitas', detail: 'La fanfarria de siempre y las campanitas encima', seconds: 2,
+    build: (c, out, t) => { scheduleSfx('capicua', c, out, t); scheduleSynth('bell', c, out, t + 0.06); },
+    play: () => { playSfx('capicua'); playSynth('bell', 60); },
+  },
+  {
+    key: 'win+bell3', label: 'Ganar con campanas', detail: 'La victoria de siempre y tres repiques', seconds: 3.2,
+    build: (c, out, t) => { scheduleSfx('win', c, out, t); scheduleSynth('bell', c, out, t + 0.26, { count: 3 }); },
+    play: () => { playSfx('win'); playSynth('bell', 260, 1, { count: 3 }); },
+  },
 ];
 /**
  * Renders every synthesised sound offline and measures it: it must not be silent, must not clip (peak under 1)
@@ -295,12 +320,16 @@ const synthLabels: { id: SynthSfx; label: string; detail: string; opts?: SynthOp
   const Offline = window.OfflineAudioContext ?? (window as unknown as { webkitOfflineAudioContext: typeof OfflineAudioContext }).webkitOfflineAudioContext;
   const rate = 44100;
   const report: Record<string, { peak: number; rms: number; soundEndsAt: number; rendered: number; ok: boolean }> = {};
-  for (const { id, opts, seconds } of synthLabels) {
+  const jobs = [
+    ...synthLabels.map((x) => ({ key: x.key, seconds: x.seconds, build: (c: BaseAudioContext, out: AudioNode, t: number) => scheduleSynth(x.id, c, out, t, x.opts) })),
+    ...mixes,
+  ];
+  for (const { key, seconds, build } of jobs) {
     const c = new Offline(1, Math.ceil(rate * (seconds + 1)), rate);
     const master = c.createGain();
     master.gain.value = 0.55; // the same master level the game uses
     master.connect(c.destination);
-    scheduleSynth(id, c, master, 0.01, opts);
+    build(c, master, 0.01);
     const d = (await c.startRendering()).getChannelData(0);
     let peak = 0, sum = 0, last = 0;
     for (let i = 0; i < d.length; i++) {
@@ -310,8 +339,8 @@ const synthLabels: { id: SynthSfx; label: string; detail: string; opts?: SynthOp
       if (v > 0.003) last = i;
     }
     const r = { peak: +peak.toFixed(3), rms: +Math.sqrt(sum / d.length).toFixed(4), soundEndsAt: +(last / rate).toFixed(2), rendered: +(d.length / rate).toFixed(2), ok: false };
-    r.ok = r.peak > 0.02 && r.peak < 1 && r.rms > 0.001 && r.soundEndsAt < seconds + 0.6;
-    report[id] = r;
+    r.ok = r.peak > 0.02 && r.peak < 1 && r.rms > 0.001 && r.soundEndsAt <= seconds;
+    report[key] = r;
   }
   return report;
 };
@@ -354,6 +383,14 @@ function DealPreview({ mode, watching }: { mode: '2v2' | '1v1' | 'ffa'; watching
   </>;
 }
 
+const synthButton = ({ key, label, detail, run }: { key: string; label: string; detail: string; run: () => void }) => (
+  <button key={key} type="button" className="synth-sound" data-sound={key} onClick={run}
+    style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 16, padding: '17px 20px', border: '1px solid #ffffff32', borderRadius: 16, background: '#ffffff12', color: 'inherit', textAlign: 'left', cursor: 'pointer' }}>
+    <span><strong style={{ display: 'block', fontSize: 19 }}>{label}</strong><small style={{ display: 'block', opacity: 0.7, marginTop: 4 }}>{detail}</small></span>
+    <span aria-hidden="true" style={{ fontSize: 24 }}>▶</span>
+  </button>
+);
+
 function Soundboard() {
   useEffect(() => { preloadSfx(); }, []);
   return <main style={{ minHeight: '100dvh', padding: '32px 20px', color: '#fff5df', background: 'radial-gradient(circle at 50% 0%, #246154, #122d2b 65%, #0c201e)' }}>
@@ -370,14 +407,14 @@ function Soundboard() {
       </div>
       <h2 style={{ fontSize: 22, margin: '28px 0 12px' }}>Al empezar cada mano</h2>
       <div style={{ display: 'grid', gap: 10 }}>
-        {[{ id: 'full', label: 'Barajar y repartir', detail: 'Los dos seguidos, como en la mesa', run: () => { playDealSfx(dealPlan([7, 7, 7, 7])); } },
-          ...synthLabels.map((x) => ({ id: x.id as string, label: x.label, detail: x.detail, run: () => { playSynth(x.id, 0, 1, x.opts); } }))].map(({ id, label, detail, run }) => (
-          <button key={id} type="button" className="synth-sound" onClick={run}
-            style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 16, padding: '17px 20px', border: '1px solid #ffffff32', borderRadius: 16, background: '#ffffff12', color: 'inherit', textAlign: 'left', cursor: 'pointer' }}>
-            <span><strong style={{ display: 'block', fontSize: 19 }}>{label}</strong><small style={{ display: 'block', opacity: 0.7, marginTop: 4 }}>{detail}</small></span>
-            <span aria-hidden="true" style={{ fontSize: 24 }}>▶</span>
-          </button>
-        ))}
+        {[{ key: 'full', label: 'Barajar y repartir', detail: 'Los dos seguidos, como en la mesa', run: () => { playDealSfx(dealPlan([7, 7, 7, 7])); } },
+          ...synthLabels.filter((x) => !x.navidad).map((x) => ({ key: x.key, label: x.label, detail: x.detail, run: () => { playSynth(x.id, 0, 1, x.opts); } }))].map(synthButton)}
+      </div>
+      <h2 style={{ fontSize: 22, margin: '28px 0 4px' }}>Navidad</h2>
+      <p style={{ margin: '0 0 12px', opacity: 0.7, fontSize: 14 }}>Solo con el look de Navidad puesto y los Sonidos encendidos. Todo sintetizado: sin grabaciones y sin melodías.</p>
+      <div style={{ display: 'grid', gap: 10 }}>
+        {[...mixes.map((x) => ({ key: x.key, label: x.label, detail: x.detail, run: x.play })),
+          ...synthLabels.filter((x) => x.navidad).map((x) => ({ key: x.key, label: x.label, detail: `Solo: ${x.detail.toLowerCase()}`, run: () => { playSynth(x.id, 0, 1, x.opts); } }))].map(synthButton)}
       </div>
       <a href="/preview.html?s=fx" style={{ display: 'inline-block', marginTop: 25, color: '#efc77d' }}>Verlos durante una partida →</a>
     </div>
@@ -848,6 +885,9 @@ function Screen({ s }: { s: string }) {
     // The sheets that open from Inicio and the top bar, over Inicio itself:
     // sheet-1v1 | sheet-2v2 | sheet-ffa (salas; add -pobre for a balance that locks the big ones, -fuera signed out)
     // | sheet-arcade | sheet-rules | sheet-settings | sheet-coins | sheet-coins-invitado | sheet-code.
+    // sheet-coins never reaches a server: its buttons fail here, or succeed with &ok=1 (to hear the Aguinaldo bells).
+    const giftOk = new URLSearchParams(location.search).get('ok') === '1';
+    const fakeCall = () => (giftOk ? Promise.resolve({ ok: true }) : Promise.reject(new Error('preview')));
     const poor: Profile = { ...profile, chips: 640 };
     const who = s.includes('fuera') ? null : s.includes('pobre') ? poor : profile;
     const mode = (['1v1', '2v2', 'ffa'] as const).find((m) => s.includes(m));
@@ -858,7 +898,7 @@ function Screen({ s }: { s: string }) {
         {s.includes('arcade') && <ArcadeSheet profile={who} online onPractice={noop} onOnline={noop} onPrivate={noop} onSignIn={noop} onClose={noop} />}
         {s.includes('rules') && <RulesSheet onClose={noop} />}
         {s.includes('settings') && <SettingsSheet onClose={noop} onInstall={noop} />}
-        {s.includes('coins') && <CoinsSheet profile={s.includes('pobre') ? poor : profile} guest={s.includes('invitado')} onClose={noop} onError={noop} onLinkGoogle={noop} />}
+        {s.includes('coins') && <CoinsSheet profile={s.includes('pobre') ? poor : profile} guest={s.includes('invitado')} onClose={noop} onError={noop} onLinkGoogle={noop} call={fakeCall} />}
         {s.includes('code') && <CodeSheet onClose={noop} onJoined={noop} onTournament={noop} />}
       </>
     );

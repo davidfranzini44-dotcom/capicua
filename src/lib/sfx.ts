@@ -228,13 +228,53 @@ export const sfxOn = () => enabled;
 
 // ---------- sounds that are always synthesised (no recorded clip) ----------
 
-export type SynthSfx = 'shuffle' | 'deal';
+export type SynthSfx = 'shuffle' | 'deal' | 'sleigh' | 'bell' | 'bellFlourish';
 export interface SynthOpts {
   /** shuffle: how long the rattle lasts (s). */
   dur?: number;
-  /** deal: how many fichas are set down, and the gap between two (s). */
+  /** deal: how many fichas are set down, and the gap between two (s). bell: how many times the pair of bells rings. */
   count?: number;
   step?: number;
+}
+
+/**
+ * A burst of filtered noise for the sounds below. Like hiss(), but its gain is shut until the burst starts:
+ * hiss() can let one sample of raw noise through first, a click as loud as the sound itself.
+ */
+function burst(c: BaseAudioContext, o: { t0: number; dur: number; peak: number; freq: number; to?: number; q?: number }) {
+  const src = c.createBufferSource();
+  src.buffer = noise(c);
+  const f = c.createBiquadFilter();
+  f.type = 'bandpass';
+  f.frequency.setValueAtTime(o.freq, o.t0);
+  if (o.to) f.frequency.exponentialRampToValueAtTime(o.to, o.t0 + o.dur);
+  f.Q.value = o.q ?? 1;
+  const g = c.createGain();
+  g.gain.value = 0;
+  g.gain.setValueAtTime(0.0001, o.t0);
+  g.gain.exponentialRampToValueAtTime(Math.max(0.0002, o.peak), o.t0 + 0.003);
+  g.gain.exponentialRampToValueAtTime(0.0001, o.t0 + 0.003 + o.dur);
+  src.connect(f).connect(g).connect(out!);
+  src.start(o.t0, Math.random() * 0.5);
+  src.stop(o.t0 + o.dur + 0.06);
+}
+
+// A small bell: the partials of a struck bell (not a harmonic series), the high ones dying away first.
+// [pitch against the note heard, loudness, seconds it rings]
+const BELL: [number, number, number][] = [
+  [0.47, 0.22, 1.5], [0.77, 0.4, 1.3], [1, 1, 1.1], [1.43, 0.45, 0.8], [1.68, 0.4, 0.7], [2.3, 0.22, 0.5], [2.52, 0.18, 0.4], [3.16, 0.1, 0.28], [3.42, 0.08, 0.22],
+];
+/** One strike of a small bell sounding `note` Hz. */
+function strike(c: BaseAudioContext, t: number, note: number, level = 1, ring = 1) {
+  for (const [ratio, loud, secs] of BELL) tone(c, { t0: t, freq: note * ratio, dur: secs * ring, peak: 0.11 * loud * level, type: 'sine', attack: 0.004 });
+  burst(c, { t0: t, dur: 0.012, peak: 0.12 * level, freq: 5200, q: 0.8 }); // the clapper
+}
+/** One shake of sleigh bells: a handful of tiny bells at once, none in tune with the others. */
+function jingle(c: BaseAudioContext, t: number, level = 1) {
+  for (let i = 0; i < 5; i++) {
+    tone(c, { t0: t + Math.random() * 0.012, freq: 3300 + Math.random() * 4200, dur: 0.07 + Math.random() * 0.08, peak: 0.055 * level, type: 'sine', attack: 0.002 });
+  }
+  burst(c, { t0: t, dur: 0.05, peak: 0.22 * level, freq: 8200, q: 2.2 });
 }
 const SYNTHS: Record<SynthSfx, (c: BaseAudioContext, t: number, o: SynthOpts) => void> = {
   // Barajando: fichas knocking against each other under two hands. A run of small clicks, thicker in the
@@ -245,10 +285,10 @@ const SYNTHS: Record<SynthSfx, (c: BaseAudioContext, t: number, o: SynthOpts) =>
     for (let i = 0; i < n; i++) {
       const at = t + (i / n) * dur + Math.random() * 0.016;
       const swell = 0.35 + 0.65 * Math.sin(Math.PI * (i / n)); // quiet, louder, quiet
-      hiss(c, { t0: at, dur: 0.02 + Math.random() * 0.02, peak: 0.09 + 0.5 * swell, filter: 'bandpass', freq: 1700 + Math.random() * 2300, q: 1.6 });
+      burst(c, { t0: at, dur: 0.02 + Math.random() * 0.02, peak: 0.13 + 0.72 * swell, freq: 1700 + Math.random() * 2300, q: 1.6 });
       if (i % 4 === 0) tone(c, { t0: at, freq: 170 + Math.random() * 90, to: 110, dur: 0.035, peak: 0.2 * swell, attack: 0.002 });
     }
-    hiss(c, { t0: t, dur, peak: 0.11, filter: 'bandpass', freq: 900, to: 1500, q: 0.6 });
+    burst(c, { t0: t, dur, peak: 0.16, freq: 900, to: 1500, q: 0.6 });
   },
   // Repartiendo: one soft tick for each ficha set down in front of a player.
   deal: (c, t, o) => {
@@ -257,9 +297,39 @@ const SYNTHS: Record<SynthSfx, (c: BaseAudioContext, t: number, o: SynthOpts) =>
     for (let i = 0; i < n; i++) {
       const at = t + i * step;
       const j = jitter();
-      hiss(c, { t0: at, dur: 0.02, peak: 0.4, filter: 'bandpass', freq: 3000 * j, q: 1.8 });
+      burst(c, { t0: at, dur: 0.02, peak: 0.6, freq: 3000 * j, q: 1.8 });
       tone(c, { t0: at, freq: 260 * j, to: 170 * j, dur: 0.03, peak: 0.13, attack: 0.002 });
     }
+  },
+  // ---------- Navidad (see navidadSfx.ts for when these play) ----------
+  // Sleigh bells: an even shake, strong then soft, that comes in and leaves gently. A rhythm, not a melody.
+  sleigh: (c, t, o) => {
+    const dur = o.dur ?? 1.8;
+    const beat = 0.17;
+    for (let i = 0; i * beat < dur; i++) {
+      const at = i * beat;
+      const level = Math.min(1, (i + 1) / 2, (dur - at) / 0.45);
+      jingle(c, t + at, level);
+      jingle(c, t + at + beat / 2, level * 0.45);
+    }
+  },
+  // A chime: two small bells one after the other. Rung more than once (a win) they swap places each time,
+  // the way a pair of church bells does.
+  bell: (c, t, o) => {
+    const n = Math.max(1, o.count ?? 1);
+    for (let i = 0; i < n; i++) {
+      const at = t + i * 0.46;
+      const [first, second] = i % 2 ? [2093, 1568] : [1568, 2093];
+      strike(c, at, first, 1 - i * 0.1);
+      strike(c, at + 0.11, second, 0.75 - i * 0.08);
+    }
+  },
+  // The Aguinaldo: a quick run up five little bells, a chime on top and a shake of sleigh bells.
+  bellFlourish: (c, t) => {
+    [1047, 1175, 1319, 1568, 1760].forEach((note, i) => strike(c, t + i * 0.07, note, 0.45, 0.45));
+    strike(c, t + 0.4, 2093, 0.9);
+    strike(c, t + 0.41, 1568, 0.5);
+    [0.4, 0.52, 0.64].forEach((at, i) => jingle(c, t + at, 0.9 - i * 0.28));
   },
 };
 /** Build a synthesised sound into any audio graph at time `t` (also used to check the sounds offline). */
@@ -273,7 +343,7 @@ const quiet = () => {};
  * the page is hidden or the browser can't. Returns a function that cuts it short (a skipped animation).
  */
 export function playSynth(name: SynthSfx, delay = 0, volume = 1, opts: SynthOpts = {}): () => void {
-  if (import.meta.env.DEV) ((window as unknown as { __sfxLog?: string[] }).__sfxLog ??= []).push(name);
+  if (import.meta.env.DEV) ((window as unknown as { __sfxLog?: string[] }).__sfxLog ??= []).push(enabled ? name : `${name}:off`);
   if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return quiet;
   const c = audio();
   if (!c || !master) return quiet;

@@ -1,6 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { AppleLogoIcon } from '@phosphor-icons/react';
 import { PATIO } from '../lib/skin';
+import { navidadGift } from '../lib/navidadSfx';
 import { Chair, ChairArt, PatioGround, Prop, type ChairColor } from './patio';
 import type { Mode, Ruleset } from '../../supabase/functions/_shared/domino.ts';
 import { BONUS_POINTS, botsAllowed, CHIPS, customBotsAllowed, LEAVER_XP, levelFromXp, MODES, REGLAS, TURN_SECONDS, xpForLevel, type CustomSettings } from '../../supabase/functions/_shared/table.ts';
@@ -663,8 +664,10 @@ export function MainScreen(p: MainProps) {
   );
 }
 
-export function CoinsSheet({ profile, guest, onClose, onError, onLinkGoogle }: {
+export function CoinsSheet({ profile, guest, onClose, onError, onLinkGoogle, call = api }: {
   profile: Profile; guest: boolean; onClose: () => void; onError: (e: string) => void; onLinkGoogle: () => void;
+  /** How the sheet reaches the server (the preview harness passes a stand-in). */
+  call?: (action: string) => Promise<unknown>;
 }) {
   const { t } = useI18n();
   const errText = useErrorText();
@@ -673,7 +676,10 @@ export function CoinsSheet({ profile, guest, onClose, onError, onLinkGoogle }: {
   const rescue = profile.chips < CHIPS.rescueBelow && (!profile.last_rescue || profile.last_rescue < new Date().toISOString().slice(0, 10));
   const claim = (action: string) => async () => {
     setBusy(true);
-    try { await api(action); } catch (e) { onError(errText(e)); } finally { setBusy(false); onClose(); }
+    try {
+      await call(action);
+      if (action === 'claim_daily') navidadGift(); // the Aguinaldo was collected (bells in Navidad only)
+    } catch (e) { onError(errText(e)); } finally { setBusy(false); onClose(); }
   };
   return (
     <Sheet onClose={onClose}>
