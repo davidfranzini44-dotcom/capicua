@@ -1,7 +1,7 @@
-import { lazy, Suspense, useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { AppleLogoIcon } from '@phosphor-icons/react';
 import type { Mode, Ruleset } from '../../supabase/functions/_shared/domino.ts';
-import { BONUS_POINTS, botsAllowed, CHIPS, customBotsAllowed, levelFromXp, MODES, REGLAS, TURN_SECONDS, xpForLevel, type CustomSettings } from '../../supabase/functions/_shared/table.ts';
+import { BONUS_POINTS, botsAllowed, CHIPS, customBotsAllowed, LEAVER_XP, levelFromXp, MODES, REGLAS, TURN_SECONDS, xpForLevel, type CustomSettings } from '../../supabase/functions/_shared/table.ts';
 import { useI18n } from '../i18n';
 import { forgetTable, lastTable } from '../lib/lastTable';
 import { api, ApiError, authReturnUrl, canClaimDaily, needsName, onlineEnabled, reloadProfile, supabase, useAuthProviders, useProfile, useSession, type Profile } from '../lib/supabase';
@@ -21,7 +21,7 @@ import { TournamentHistoryList } from './Trophies';
 import { useTournamentHistory } from '../lib/useTournament';
 import { useMyPrizeClaims } from '../lib/prizes';
 import { PrizeBanner, PrizeClaimSheet } from './Prizes';
-import { FriendsSection, InviteToast, joinInvitedRoom, LastSeenRow, PushRow, QuickInviteSheet } from './Friends';
+import { DEAD_INVITE, FriendsSection, InviteToast, joinInvitedRoom, LastSeenRow, PushRow, QuickInviteSheet } from './Friends';
 import { usePresenceHeartbeat } from '../lib/presence';
 import { SpectatorsHearRow } from './Spectators';
 import { MissionsSheet } from './Missions';
@@ -33,6 +33,7 @@ import { ProfileCard } from './ProfileCard';
 import { LookContext, useLookState } from '../lib/look';
 import { SocialContext, useSocial, useSocialState, type Friend } from '../lib/social';
 import type { Invite } from '../lib/social';
+import { leaveTable, loadMyTable, SeatContext, seatWith, useSeat, type InGameChoice, type MyTable } from '../lib/seating';
 import { InboxSheet, useInboxSummary } from './Inbox';
 import { useDirectMessages } from '../lib/directMessages';
 
@@ -76,10 +77,24 @@ export function Online() {
   const errText = useErrorText();
   const { t } = useI18n();
   const signedIn = !!session && !!profile && !needsName(profile);
-  /** Friends see me as busy while I'm at a table. */
-  const social = useSocialState(signedIn ? uid : undefined, view.kind === 'room' ? 'playing' : 'online');
+  /**
+   * Friends see me as busy only while a game is actually being played. Waiting in a lobby or
+   * looking at the final score, I'm still someone they can invite.
+   */
+  const [inGame, setInGame] = useState(false);
+  const social = useSocialState(signedIn ? uid : undefined, view.kind === 'room' && inGame ? 'playing' : 'online');
   usePresenceHeartbeat(signedIn);
   const look = useLookState(signedIn ? profile : null, guest);
+
+  /** "You're in the middle of a game": the question every seating button asks before leaving it. */
+  const [asking, setAsking] = useState<{ done: (c: InGameChoice) => void } | null>(null);
+  const seat = useMemo(() => seatWith(
+    () => new Promise<InGameChoice>((done) => setAsking({ done: (c) => { setAsking(null); done(c); } })),
+    async () => {
+      const s = await api<{ roomId?: string }>('queue_status').catch(() => ({}) as { roomId?: string });
+      if (s.roomId) setView({ kind: 'room', roomId: s.roomId });
+    },
+  ), []);
 
   /** Where does this player belong right now? Seated → table, queued → queue, else the main screen. */
   const resolve = useCallback(async (notice?: string) => {
@@ -126,7 +141,9 @@ export function Online() {
           }
         }
       } catch (e) {
-        return setView({ kind: 'main', tab: 'home', notice: errText(e) });
+        // The notification was tapped after the table started, filled up or closed.
+        const gone = e instanceof ApiError && DEAD_INVITE.includes(e.code) && !['room_full', 'game_in_progress'].includes(e.code);
+        return setView({ kind: 'main', tab: 'home', notice: gone ? t.social.tableGone : errText(e) });
       }
     }
     if (params.get('tab') === 'tables') {
@@ -142,9 +159,10 @@ export function Online() {
     if (code) {
       history.replaceState(null, '', location.pathname);
       try {
-        // Waiting at another table (not playing) just moves you; a game in progress has to be forfeited first.
-        const r = await api<{ roomId: string }>('join_room', { code, switchTable: 'lobby' });
-        return setView({ kind: 'room', roomId: r.roomId });
+        // Waiting at another table (not playing) just moves you; in a game, the app asks before leaving it.
+        const r = await seat<{ roomId: string }>('join_room', { code });
+        if (r) return setView({ kind: 'room', roomId: r.roomId });
+        // In a game and chose to stay: carry on below, which opens that game.
       } catch (e) {
         return setView({ kind: 'main', tab: 'home', notice: errText(e) });
       }
@@ -173,7 +191,9 @@ export function Online() {
 
   const joinQueue = async (stake: number, mode: Mode, ruleset: Ruleset = 'traditional') => {
     try {
-      const res = await api<{ roomId?: string }>('queue_join', { stake, mode, ruleset });
+      // Still waiting at some table: the server gets me up from it first. In a game: the app asks.
+      const res = await seat<{ roomId?: string }>('queue_join', { stake, mode, ruleset });
+      if (!res) return;
       setView(res.roomId ? { kind: 'room', roomId: res.roomId } : { kind: 'queue', stake, mode, ruleset });
     } catch (e) {
       setView({ kind: 'main', tab: 'home', notice: errText(e) });
@@ -208,7 +228,8 @@ export function Online() {
               roomId={view.roomId}
               uid={uid!}
               profile={profile}
-              onLeave={() => setView(home)}
+              onLeave={(notice) => setView(notice ? { kind: 'main', tab: 'home', notice } : home)}
+              onPlaying={setInGame}
               onBrokeUp={() => resolve(t.tableBroke)}
               onRequeue={joinQueue}
               onTournament={(id) => setView({ kind: 'tournament', id })}
@@ -257,10 +278,8 @@ export function Online() {
         );
       case 'custom':
         return (
-          <CustomForm profile={profile} guest={guest} onBack={() => setView({ kind: 'main', tab: 'tables' })} onCreated={async (roomId) => {
-            if (view.inviteFriend) await social?.invite(view.inviteFriend, { roomId }).catch(() => {});
-            setView({ kind: 'room', roomId });
-          }} />
+          <CustomForm profile={profile} guest={guest} inviteFriend={view.inviteFriend}
+            onBack={() => setView({ kind: 'main', tab: 'tables' })} onCreated={(roomId) => setView({ kind: 'room', roomId })} />
         );
       default:
         return (
@@ -289,11 +308,29 @@ export function Online() {
   return (
     <LookContext.Provider value={look}>
       <SocialContext.Provider value={social}>
-        {screen}
-        {/* Everywhere, a table included: accepting from a game in progress warns before forfeiting it. */}
-        <InviteToast onRoom={(roomId) => setView({ kind: 'room', roomId })} onTournament={(id) => setView({ kind: 'tournament', id })} />
+        <SeatContext.Provider value={seat}>
+          {screen}
+          {/* Everywhere, a table included: accepting from a game in progress warns before forfeiting it. */}
+          <InviteToast onRoom={(roomId) => setView({ kind: 'room', roomId })} onTournament={(id) => setView({ kind: 'tournament', id })} />
+          {asking && <InGameSheet onChoice={asking.done} />}
+        </SeatContext.Provider>
       </SocialContext.Provider>
     </LookContext.Provider>
+  );
+}
+
+/** Asked before any button takes me to another table while a game of mine is still going. */
+export function InGameSheet({ onChoice }: { onChoice: (c: InGameChoice) => void }) {
+  const { t } = useI18n();
+  return (
+    <Sheet onClose={() => onChoice('cancel')} className="in-game-sheet">
+      <h2>⚠️ {t.inGameAsk.title}</h2>
+      <p className="fine">{t.inGameAsk.sub}</p>
+      <button className="btn primary wide" onClick={() => onChoice('back')}>▶ {t.inGameAsk.back}</button>
+      <button className="btn danger wide" onClick={() => onChoice('forfeit')}>{t.inGameAsk.forfeit}</button>
+      <p className="fine">{t.leaveSheet.forfeitSub.replace('{xp}', String(-LEAVER_XP))}</p>
+      <button className="btn ghost wide" onClick={() => onChoice('cancel')}>{t.cancel}</button>
+    </Sheet>
   );
 }
 
@@ -356,10 +393,14 @@ export function MainScreen(p: MainProps) {
   const errText = useErrorText();
   const [sheet, setSheet] = useState<SheetState>(null);
   const [error, setError] = useState<string | null>(p.notice ?? null);
-  const [activeRoom, setActiveRoom] = useState<string | null>(null);
+  /** The table I'm still sitting at, if any: the card on Inicio to go back to it or leave it. */
+  const [table, setTable] = useState<MyTable | null>(null);
+  const [leavingTable, setLeavingTable] = useState(false);
+  const [confirmForfeit, setConfirmForfeit] = useState(false);
   const [admin, setAdmin] = useState(false);
   const [quickInvite, setQuickInvite] = useState<Friend | null>(null);
   const social = useSocial();
+  const seat = useSeat();
   const signedIn = !!p.profile;
   const { chests, reload: reloadChests } = useChests(signedIn && !p.guest ? p.profile!.id : undefined);
   const missions = useMissions(signedIn && p.online);
@@ -407,16 +448,51 @@ export function MainScreen(p: MainProps) {
     return () => clearTimeout(id);
   }, [p.tab, install.nudge, sheet, push.state]);
 
-  // Walked out of a game that's still going? Offer the way back. And: is this the admin?
+  // Is this the admin?
   useEffect(() => {
-    if (!signedIn) return;
-    api<{ roomId?: string }>('queue_status').then((s) => setActiveRoom(s.roomId ?? null)).catch(() => {});
-    if (!p.guest) api<{ admin: boolean }>('am_i_admin').then((r) => setAdmin(r.admin)).catch(() => {});
+    if (signedIn && !p.guest) api<{ admin: boolean }>('am_i_admin').then((r) => setAdmin(r.admin)).catch(() => {});
   }, [signedIn, p.guest]);
+
+  // Still sitting somewhere (walked out of a game, closed the app in a lobby, the host called a
+  // rematch)? Show it — with the way back and the way out. Checked on arriving here, on every tab
+  // change, when the app comes back to the front, and when my chair changes on the server.
+  const uidForTable = signedIn && p.online ? p.profile!.id : undefined;
+  const reloadTable = useCallback(() => {
+    if (!uidForTable) return;
+    loadMyTable().then(setTable).catch(() => {});
+  }, [uidForTable]);
+  useEffect(() => { reloadTable(); }, [reloadTable, p.tab]);
+  useEffect(() => {
+    if (!uidForTable) return;
+    const onVisible = () => { if (document.visibilityState === 'visible') reloadTable(); };
+    document.addEventListener('visibilitychange', onVisible);
+    const ch = supabase.channel(`my-seat:${uidForTable}`)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'room_seats', filter: `user_id=eq.${uidForTable}` }, reloadTable)
+      .subscribe();
+    return () => { document.removeEventListener('visibilitychange', onVisible); supabase.removeChannel(ch); };
+  }, [uidForTable, reloadTable]);
 
   const run = async (fn: () => Promise<unknown>) => {
     setError(null);
     try { await fn(); } catch (e) { setError(errText(e)); }
+  };
+  /** Leave the table from the main screen. A game in progress is given up for good (asked first). */
+  const leaveMyTable = async () => {
+    if (!table) return;
+    const playing = table.phase === 'playing';
+    setConfirmForfeit(false);
+    setLeavingTable(true);
+    setError(null);
+    const ok = await leaveTable(table.roomId, playing);
+    setLeavingTable(false);
+    if (!ok) return setError(t.myTable.leaveFailed);
+    // Ask the server where I stand now: if the game started between the card and the tap, I'm
+    // still in it (a bot holds my chair) and the card has to say so instead of "you left".
+    const now = await loadMyTable().catch(() => null);
+    setTable(now);
+    if (now?.roomId === table.roomId) return;
+    forgetTable();
+    setError(playing ? t.myTable.forfeited : t.myTable.left);
   };
   const linkGoogle = () => run(async () => {
     const { error: e } = await supabase.auth.linkIdentity({ provider: 'google', options: { redirectTo: authReturnUrl() } });
@@ -426,19 +502,27 @@ export function MainScreen(p: MainProps) {
   const acceptInboxInvite = async (inv: Invite, forfeit = false): Promise<'in_game' | void> => {
     if (!social) return;
     if (inv.tournament_id) {
-      const result = await social.answer(inv, true);
-      if (result.tournamentId) {
-        setSheet(null);
-        p.onTournament?.(result.tournamentId);
-      }
+      // Open it either way: the tournament's own screen says whether there's still room.
+      social.answer(inv, true).catch(() => {});
+      setSheet(null);
+      p.onTournament?.(inv.tournament_id);
       return;
     }
     if (!inv.room_id) return;
-    const joined = await joinInvitedRoom(inv.room_id, forfeit);
-    if (joined === 'in_game') return 'in_game';
-    social.answer(inv, true).catch(() => {});
-    setSheet(null);
-    p.onRoom?.(joined.roomId);
+    try {
+      const joined = await joinInvitedRoom(inv.room_id, forfeit);
+      if (joined === 'in_game') return 'in_game';
+      social.answer(inv, true).catch(() => {});
+      setSheet(null);
+      p.onRoom?.(joined.roomId);
+    } catch (e) {
+      // The table started, filled up or closed: take the invite off the list, then say why.
+      if (e instanceof ApiError && DEAD_INVITE.includes(e.code)) {
+        social.hide(inv.id);
+        if (!['room_full', 'game_in_progress'].includes(e.code)) throw new ApiError('table_gone');
+      }
+      throw e;
+    }
   };
 
   let body: ReactNode;
@@ -447,9 +531,11 @@ export function MainScreen(p: MainProps) {
       <HomeTab
         profile={p.profile} guest={p.guest} online={p.online}
         dailyReady={dailyReady}
-        activeRoom={activeRoom}
+        table={table}
+        leavingTable={leavingTable}
         notice={error}
-        onResume={() => activeRoom && p.onRoom?.(activeRoom)}
+        onResume={() => table && p.onRoom?.(table.roomId)}
+        onLeaveTable={() => (table?.phase === 'playing' ? setConfirmForfeit(true) : leaveMyTable())}
         onDaily={signInOr(() => setSheet('coins'))}
         onAvatar={signInOr(() => p.onTab('profile'))}
         onMode={(mode) => setSheet({ mode })}
@@ -529,8 +615,17 @@ export function MainScreen(p: MainProps) {
       {sheet === 'coins' && p.profile && (
         <CoinsSheet profile={p.profile} guest={p.guest} onClose={() => setSheet(null)} onError={setError} onLinkGoogle={linkGoogle} />
       )}
+      {confirmForfeit && table && (
+        <Sheet onClose={() => setConfirmForfeit(false)} className="in-game-sheet">
+          <h2>⚠️ {t.myTable.forfeitTitle}</h2>
+          <p className="fine">{t.leaveSheet.forfeitSub.replace('{xp}', String(-LEAVER_XP))}</p>
+          <button className="btn danger wide" disabled={leavingTable} onClick={leaveMyTable}>{t.leaveSheet.forfeit}</button>
+          <button className="btn primary wide" onClick={() => { setConfirmForfeit(false); p.onRoom?.(table.roomId); }}>▶ {t.inGameAsk.back}</button>
+          <button className="btn ghost wide" onClick={() => setConfirmForfeit(false)}>{t.cancel}</button>
+        </Sheet>
+      )}
       {quickInvite && (
-        <QuickInviteSheet friend={quickInvite} onClose={() => setQuickInvite(null)}
+        <QuickInviteSheet friend={quickInvite} myTable={table} onClose={() => setQuickInvite(null)}
           onRoom={(id) => { setQuickInvite(null); p.onRoom?.(id); }}
           onCustom={(friendId) => { setQuickInvite(null); p.onCustom?.(friendId); }} />
       )}
@@ -543,9 +638,10 @@ export function MainScreen(p: MainProps) {
           onPractice={() => p.onPractice('2v2', 'arcade')}
           onOnline={() => { setSheet(null); p.onQueue?.(0, '2v2', 'arcade'); }}
           onPrivate={() => run(async () => {
-            const { roomId } = await api<{ roomId: string }>('create_custom', { settings: { ruleset: 'arcade', turnSeconds: 25, visibility: 'private' } });
+            const r = await seat<{ roomId: string }>('create_custom', { settings: { ruleset: 'arcade', turnSeconds: 25, visibility: 'private' } });
+            if (!r) return;
             setSheet(null);
-            p.onRoom?.(roomId);
+            p.onRoom?.(r.roomId);
           })}
         />
       )}
@@ -606,16 +702,22 @@ function CoinsSheet({ profile, guest, onClose, onError, onLinkGoogle }: {
 function CodeSheet({ onClose, onJoined, onTournament }: { onClose: () => void; onJoined: (roomId: string) => void; onTournament: (code: string) => void }) {
   const { t } = useI18n();
   const errText = useErrorText();
+  const seat = useSeat();
   const [code, setCode] = useState('');
   const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
   const valid = code.length === 4 || code.length === 5;
   const join = async () => {
     if (code.length === 5) return onTournament(code);
+    setBusy(true);
+    setError(null);
     try {
-      onJoined((await api<{ roomId: string }>('join_room', { code, switchTable: 'lobby' })).roomId);
+      const r = await seat<{ roomId: string }>('join_room', { code });
+      if (r) return onJoined(r.roomId);
     } catch (e) {
       setError(errText(e));
     }
+    setBusy(false);
   };
   return (
     <Sheet onClose={onClose}>
@@ -624,7 +726,7 @@ function CodeSheet({ onClose, onJoined, onTournament }: { onClose: () => void; o
         onChange={(e) => setCode(e.target.value.toUpperCase().replace(/[^A-Z]/g, ''))} onKeyDown={(e) => e.key === 'Enter' && valid && join()} />
       <p className="fine">{t.codeHint}</p>
       {error && <p className="error">{error}</p>}
-      <button className="btn primary wide" disabled={!valid} onClick={join}>{t.join}</button>
+      <button className="btn primary wide" disabled={!valid || busy} onClick={join}>{t.join}</button>
     </Sheet>
   );
 }
@@ -636,7 +738,17 @@ function TablesTab({ guest, onCustom, onRoom, onCode, tournaments, friends }: {
 }) {
   const { t } = useI18n();
   const errText = useErrorText();
+  const seat = useSeat();
   const [error, setError] = useState<string | null>(null);
+  const joinOpen = async (roomId: string) => {
+    setError(null);
+    try {
+      const r = await seat<{ roomId: string }>('join_room', { roomId });
+      if (r) onRoom(r.roomId);
+    } catch (e) {
+      setError(errText(e));
+    }
+  };
   const shareGame = () => {
     const text = `${t.shareText} ${location.origin}${location.pathname}`;
     if (navigator.share) navigator.share({ text }).catch(() => {});
@@ -654,7 +766,7 @@ function TablesTab({ guest, onCustom, onRoom, onCode, tournaments, friends }: {
       <button className="btn wa" onClick={shareGame}>📲 {t.shareGame}</button>
       {guest && <p className="fine people-only">🔒 {t.guestFreeOnly}</p>}
       {tournaments}
-      <OpenTables guest={guest} onJoin={(roomId) => api<{ roomId: string }>('join_room', { roomId }).then((r) => onRoom(r.roomId)).catch((e) => setError(errText(e)))} />
+      <OpenTables guest={guest} onJoin={joinOpen} />
       {error && <p className="error">{error}</p>}
     </div>
   );
@@ -960,7 +1072,11 @@ export function QueueScreen({ stake, mode, ruleset = 'traditional', notice, onMa
   const quiet = !!onPractice && (dismissedAt === null
     ? secs >= (alone ? QUIET_AFTER_S.alone : QUIET_AFTER_S.slow)
     : secs - dismissedAt >= QUIET_AFTER_S.again);
-  const leaveThen = async (go: () => void) => { await api('queue_leave').catch(() => {}); go(); };
+  // Leaving the line has to reach the server (or a table shows up later with me in it): try twice.
+  const leaveThen = async (go: () => void) => {
+    await api('queue_leave').catch(() => new Promise((r) => setTimeout(r, 600)).then(() => api('queue_leave')).catch(() => {}));
+    go();
+  };
   return (
     <div className={`screen center queue-screen ${quiet ? 'quiet' : ''}`}>
       <div className="searching-tiles" aria-hidden><span /><span /><span /></div>
@@ -989,9 +1105,14 @@ export function QueueScreen({ stake, mode, ruleset = 'traditional', notice, onMa
   );
 }
 
-export function CustomForm({ profile, guest = false, onBack, onCreated }: { profile: Profile; guest?: boolean; onBack: () => void; onCreated: (roomId: string) => void }) {
+export function CustomForm({ profile, guest = false, inviteFriend, onBack, onCreated }: {
+  profile: Profile; guest?: boolean; onBack: () => void; onCreated: (roomId: string) => void;
+  /** Came here from «Invitar» on a friend: the invite goes out with the table. */
+  inviteFriend?: string;
+}) {
   const { t } = useI18n();
   const errText = useErrorText();
+  const seat = useSeat();
   const [c, setC] = useState<CustomSettings>({
     ruleset: 'traditional', mode: '2v2', stake: guest ? 0 : 500, target: 200, capicuaBonus: true, paseCorridoBonus: true, paseSalidaBonus: true,
     turnSeconds: TURN_SECONDS.customDefault, visibility: 'private', reglas: 'patio', redeal5: false, bonusPoints: 25,
@@ -1006,11 +1127,12 @@ export function CustomForm({ profile, guest = false, onBack, onCreated }: { prof
     setBusy(true);
     setError(null);
     try {
-      onCreated((await api<{ roomId: string }>('create_custom', { settings: c })).roomId);
+      const r = await seat<{ roomId: string }>('create_custom', { settings: c, ...(inviteFriend ? { invite: inviteFriend } : {}) });
+      if (r) return onCreated(r.roomId);
     } catch (e) {
       setError(errText(e));
-      setBusy(false);
     }
+    setBusy(false);
   };
 
   const Seg = <T extends string | number | boolean>({ value, options, onChange }: { value: T; options: [T, string][]; onChange: (v: T) => void }) => (

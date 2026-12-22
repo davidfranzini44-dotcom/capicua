@@ -37,6 +37,7 @@ export interface Invite {
   tournament_id: string | null;
   details: InviteDetails;
   status: 'sent' | 'accepted' | 'declined';
+  created_at: string;
   expires_at: string;
 }
 
@@ -59,6 +60,8 @@ export interface Social {
   answer: (invite: Invite, accept: boolean) => Promise<{ roomId: string | null; tournamentId: string | null }>;
   /** Dismiss an invite on this screen without answering (it expires on its own). */
   hide: (inviteId: string) => void;
+  /** Ask the server again which invites can still be taken (while one is on screen). */
+  recheck: () => Promise<void>;
 }
 
 export const SocialContext = createContext<Social | null>(null);
@@ -66,6 +69,21 @@ export const SocialContext = createContext<Social | null>(null);
 export const useSocial = () => useContext(SocialContext);
 
 const live = (i: Invite) => i.status === 'sent' && new Date(i.expires_at).getTime() > Date.now();
+/**
+ * One sending of an invite. A friend has a single invite row to me, and the server reuses it
+ * (same id, new `created_at`) every time they invite me again — so anything remembered about
+ * "this invite" (answered, dismissed, no longer open) must be keyed by the sending, not the id.
+ * Keyed by id alone, answering one invite silenced every later one from that friend.
+ */
+export const inviteKey = (i: Pick<Invite, 'id' | 'created_at'>) => `${i.id}@${i.created_at}`;
+
+/**
+ * The invites to put on screen: not yet answered or dismissed (that sending), and still open —
+ * by the server's word (`verdict`) when it has given one, by the clock until then.
+ */
+export function shownInvites(invites: Invite[], hidden: ReadonlySet<string>, verdict: ReadonlyMap<string, boolean>): Invite[] {
+  return invites.filter((i) => !hidden.has(inviteKey(i)) && (verdict.get(inviteKey(i)) ?? live(i)));
+}
 
 /** Tracks me as online (with what I'm doing) and keeps friends + invites fresh. */
 export function useSocialState(uid: string | undefined, presence: Presence): Social | null {
@@ -92,13 +110,26 @@ export function useSocialState(uid: string | undefined, presence: Presence): Soc
     }));
   }, [uid]);
 
+  /**
+   * Which of my invites the server says can still be taken (id → yes/no). It knows what this
+   * phone can't: the table already started, filled up or closed — and it doesn't depend on the
+   * phone's clock. Until it answers, the clock decides.
+   */
+  const [verdict, setVerdict] = useState<Map<string, boolean>>(new Map());
   const loadInvites = useCallback(async () => {
     if (!uid) return;
-    const since = new Date(Date.now() - 15 * 60_000).toISOString();
+    // A wide window on purpose: a phone whose clock runs ahead must still see fresh invites.
+    const since = new Date(Date.now() - 6 * 3600_000).toISOString();
     const { data } = await supabase.from('table_invites').select('*').gt('expires_at', since).order('created_at', { ascending: false });
     const all = (data ?? []) as Invite[];
-    setInvites(all.filter((i) => i.to_user === uid && live(i)));
+    const mine = all.filter((i) => i.to_user === uid && i.status === 'sent');
+    setInvites(mine);
     setSent(all.filter((i) => i.from_user === uid));
+    if (!mine.length) return;
+    try {
+      const { open } = await api<{ open: string[] }>('invites_open');
+      setVerdict(new Map(mine.map((i) => [inviteKey(i), open.includes(i.id)])));
+    } catch { /* offline or an older server: the clock decides */ }
   }, [uid]);
 
   // Lists: now, on any change that reaches me, when the app comes back to the front, and every minute
@@ -149,8 +180,9 @@ export function useSocialState(uid: string | undefined, presence: Presence): Soc
       uid,
       friends,
       online,
-      invites: invites.filter((i) => !hidden.has(i.id) && live(i)),
+      invites: shownInvites(invites, hidden, verdict),
       sent,
+      recheck: loadInvites,
       stateOf: (id) => friendMap.get(id) ?? 'none',
       request: async (to) => {
         const r = await api<{ status: 'pending' | 'accepted'; name: string }>('friend_request', to);
@@ -165,12 +197,16 @@ export function useSocialState(uid: string | undefined, presence: Presence): Soc
         return r.sent;
       },
       answer: async (inv, accept) => {
-        setHidden((h) => new Set(h).add(inv.id));
+        setHidden((h) => new Set(h).add(inviteKey(inv)));
         return await api<{ roomId: string | null; tournamentId: string | null }>('invite_respond', { inviteId: inv.id, accept });
       },
-      hide: (id) => setHidden((h) => new Set(h).add(id)),
+      hide: (id) => {
+        // This sending only: if the same friend invites again, it shows.
+        const inv = invites.find((i) => i.id === id);
+        if (inv) setHidden((h) => new Set(h).add(inviteKey(inv)));
+      },
     };
     // tick: re-filter expired invites once a minute
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [uid, friends, online, invites, sent, hidden, friendMap, loadFriends, loadInvites, tick]);
+  }, [uid, friends, online, invites, sent, hidden, verdict, friendMap, loadFriends, loadInvites, tick]);
 }

@@ -239,6 +239,90 @@ async function vacateFor(tx: Tx, roomId: string, uid: string) {
   await leaveCustom(tx, room, seats, uid);
 }
 
+/** How far `switchTable` lets a player go to sit somewhere new: nowhere, away from a table that isn't playing, or out of a game too. */
+type SwitchTable = boolean | 'lobby';
+
+/**
+ * Before sitting somewhere new: get up from wherever this player still is. A table that
+ * isn't playing is simply left ('lobby'); a game in progress is only given up when the
+ * player said so (`true`) — otherwise `in_game`. The chairs still kept at tables whose
+ * game is over go too, so a later rematch there can't pull them back in.
+ */
+async function freeUp(tx: Tx, uid: string, switchTable: SwitchTable, target?: string) {
+  const active = await activeRoomOf(tx, uid);
+  if (active && active !== target) {
+    const [cur] = await tx`select phase, kind from rooms where id = ${active}`;
+    // A tournament match counts as a game from its Ready check on: walking out of it is never automatic.
+    const playing = cur?.phase === 'playing' || cur?.kind === 'tournament';
+    if (!switchTable || (playing && switchTable !== true)) throw new HttpError(409, playing ? 'in_game' : 'already_in_room');
+    await vacateFor(tx, active, uid);
+  }
+  const over = await tx`
+    select r.id from rooms r join room_seats s on s.room_id = r.id
+    where s.user_id = ${uid} and r.phase = 'finished' and r.kind <> 'tournament' and r.id is distinct from ${target ?? null}`;
+  for (const o of over) {
+    const { room, seats } = await lockRoom(tx, o.id);
+    if (room.phase === 'finished' && seats.some((s) => s.user_id === uid)) await leaveCustom(tx, room, seats, uid);
+  }
+  // Tables whose game ended hours ago and nobody closed.
+  await tx`delete from rooms where kind <> 'tournament' and phase = 'finished' and updated_at < now() - interval '6 hours'`;
+}
+
+/** The table stopped taking people (it started, filled up or closed): its open invites stop showing right away. */
+async function closeInvites(tx: Tx, roomId: string) {
+  await tx`update table_invites set expires_at = now() where room_id = ${roomId} and status = 'sent' and expires_at > now()`;
+}
+
+async function mustBeFriends(tx: Tx, uid: string, userId: string) {
+  const [a, b] = pair(uid, String(userId));
+  const [f] = await tx`select status from friendships where user_a = ${a} and user_b = ${b}`;
+  if (f?.status !== 'accepted') throw new HttpError(403, 'not_friends');
+}
+
+/** Put an invite to my table or tournament on a friend's screen (friendship already checked). */
+async function sendInvite(tx: Tx, uid: string, userId: string, { roomId, tournamentId }: { roomId?: string; tournamentId?: string }) {
+  const [from] = await tx`select display_name from profiles where id = ${uid}`;
+  let details: Record<string, unknown>;
+  if (roomId) {
+    const [r] = await tx`
+      select r.kind, r.mode, r.stake, r.code, r.phase, r.rules,
+             (select count(*)::int from room_seats x where x.room_id = r.id) as seated
+      from rooms r join room_seats s on s.room_id = r.id and s.user_id = ${uid} and not s.left_game
+      where r.id = ${roomId}`;
+    if (!r) throw new HttpError(403, 'not_in_room');
+    if (r.kind !== 'custom' || r.phase !== 'lobby') throw new HttpError(409, 'game_in_progress');
+    if (r.seated >= seatsOf(r.mode as Mode).length) throw new HttpError(409, 'room_full');
+    details = { kind: 'room', from: from.display_name, mode: r.mode, stake: Number(r.stake), code: r.code, target: r.rules.target, ruleset: rulesetOf(r.rules) };
+  } else if (tournamentId) {
+    const [t] = await tx<TournamentDb[]>`select * from tournaments where id = ${tournamentId}`;
+    const member = t && (t.host === uid || (await tx`
+      select 1 from tournament_entries where tournament_id = ${t.id} and ${uid} in (player1, player2)`).length > 0);
+    if (!t || !member) throw new HttpError(403, 'not_member');
+    if (t.phase !== 'lobby') throw new HttpError(409, 'tournament_started');
+    details = { kind: 'tournament', from: from.display_name, mode: t.mode, stake: t.buy_in, code: t.code, name: t.name };
+  } else {
+    throw new HttpError(400, 'bad_invite');
+  }
+  // Already here (at this table, or in this tournament): no point popping an invite up on their screen.
+  const [here] = roomId
+    ? await tx`select 1 from room_seats where room_id = ${roomId} and user_id = ${userId} and not left_game`
+    : await tx`select 1 from tournament_entries where tournament_id = ${tournamentId!} and ${userId} in (player1, player2)`;
+  if (here) return { sent: false };
+  // One live invite per friend: sending again replaces it (and re-sending within 15 s does nothing).
+  const [inv] = await tx`
+    insert into table_invites (from_user, to_user, room_id, tournament_id, details)
+    values (${uid}, ${userId}, ${roomId ?? null}, ${roomId ? null : tournamentId!}, ${tx.json(details as never)})
+    on conflict (from_user, to_user) do update set
+      room_id = excluded.room_id, tournament_id = excluded.tournament_id, details = excluded.details,
+      status = 'sent', created_at = now(), expires_at = now() + interval '10 minutes'
+    where table_invites.status <> 'sent' or table_invites.created_at < now() - interval '15 seconds'
+       or table_invites.expires_at <= now()
+       or table_invites.room_id is distinct from excluded.room_id
+       or table_invites.tournament_id is distinct from excluded.tournament_id
+    returning id`;
+  return { sent: !!inv };
+}
+
 /** Leave a custom table outside a game: side bets back, host passes on, an empty table closes. */
 async function leaveCustom(tx: Tx, room: RoomDb, seats: SeatRow[], uid: string) {
   const mine = mySeat(seats, uid);
@@ -246,6 +330,7 @@ async function leaveCustom(tx: Tx, room: RoomDb, seats: SeatRow[], uid: string) 
   await tx`delete from room_seats where room_id = ${room.id} and seat = ${mine.seat}`;
   const others = humansOf(seats).filter((s) => s.user_id !== uid);
   if (others.length === 0) {
+    await closeInvites(tx, room.id);
     await tx`delete from rooms where id = ${room.id}`;
   } else {
     const host = room.host === uid ? others[0].user_id : room.host;
@@ -365,6 +450,7 @@ async function breakUpTable(tx: Tx, room: RoomDb, seats: SeatRow[], decliners: s
       values (${s.user_id}, ${room.stake}, ${room.mode}, ${s.level}, ${rulesetOf(room.rules)}, now() - interval '10 minutes')
       on conflict (user_id) do nothing`;
   }
+  await closeInvites(tx, room.id);
   await tx`delete from rooms where id = ${room.id}`;
 }
 
@@ -414,6 +500,7 @@ async function startGame(tx: Tx, room: RoomDb, seats: SeatRow[]) {
     await tx`insert into game_hands (game_id, seat, user_id, tiles) values (${game.id}, ${s.seat}, ${s.userId}, ${tx.json(state.hands[s.seat] as never)})`;
   }
   await tx`update rooms set phase = 'playing', phase_ends_at = null, current_game = ${game.id}, updated_at = now() where id = ${room.id}`;
+  await closeInvites(tx, room.id);
   if (room.kind === 'tournament') await tx`update tournament_matches set status = 'playing' where room_id = ${room.id}`;
   return game.id as string;
 }
@@ -900,18 +987,29 @@ const claimView = (c: ClaimDb) => ({
 export const handlers = {
   // --- public salas ---
 
-  async queue_join(uid: string, { stake, mode, ruleset = 'traditional' }: { stake: number; mode: Mode; ruleset?: Ruleset }) {
+  /**
+   * Get in line for a public table. Still seated somewhere: without `switchTable` the answer is
+   * that table (the app goes back to it); with it, a table that isn't playing is left first and a
+   * game in progress is `in_game` unless `switchTable` is `true` (forfeit it).
+   */
+  async queue_join(uid: string, { stake, mode, ruleset = 'traditional', switchTable = false }: { stake: number; mode: Mode; ruleset?: Ruleset; switchTable?: SwitchTable }) {
     const sala = salaFor(stake);
     if (!sala || !MODES.includes(mode) || !RULESETS.includes(ruleset)) throw new HttpError(400, 'bad_sala');
     if (ruleset === 'arcade' && !arcadeAllowed(mode, stake)) throw new HttpError(400, 'bad_sala');
     return await sql.begin(async (tx) => {
       const p = await me(tx, uid);
       const active = await activeRoomOf(tx, uid);
-      if (active) return { roomId: active };
+      if (active) {
+        // Already matched and being asked "ready?": that's the table they were looking for.
+        const [cur] = await tx`select kind, phase from rooms where id = ${active}`;
+        if (!switchTable || (cur?.kind === 'public' && cur.phase !== 'playing')) return { roomId: active };
+      }
       await notBanned(tx, uid);
       if (stake > 0) await noGuests(tx, uid); // friendly (stake 0) is open to guests
       if (p.queue_blocked_until && new Date(p.queue_blocked_until).getTime() > Date.now()) throw new HttpError(409, 'queue_blocked');
       if (p.chips < sala.minBalance) throw new HttpError(409, 'balance_too_low');
+      // Everything checks out: only now leave the table they were still sitting at.
+      if (switchTable) await freeUp(tx, uid, switchTable);
       await tx`
         insert into queue (user_id, stake, mode, level, ruleset) values (${uid}, ${stake}, ${mode}, ${p.level}, ${ruleset})
         on conflict (user_id) do update set stake = excluded.stake, mode = excluded.mode, level = excluded.level, ruleset = excluded.ruleset, joined_at = now()`;
@@ -978,22 +1076,30 @@ export const handlers = {
 
   // --- custom rooms ---
 
-  async create_custom(uid: string, { settings }: { settings: unknown }) {
+  /**
+   * Open a private table. Still seated somewhere: `already_in_room` / `in_game`, unless
+   * `switchTable` says to leave that table first (same meaning as in join_room). `invite`
+   * sends the table to a friend in the same step — the table is only opened if the invite
+   * can go out, so a failed invite never leaves an empty table behind.
+   */
+  async create_custom(uid: string, { settings, switchTable = false, invite }: { settings: unknown; switchTable?: SwitchTable; invite?: string }) {
     const c = validateCustom((settings ?? {}) as never);
     if (!c) throw new HttpError(400, 'bad_settings');
     return await sql.begin(async (tx) => {
       const p = await me(tx, uid);
-      if (await activeRoomOf(tx, uid)) throw new HttpError(409, 'already_in_room');
       await notBanned(tx, uid);
       if (c.stake > 0) await noGuests(tx, uid);
       if (p.chips < c.stake) throw new HttpError(409, 'balance_too_low');
+      if (invite) await mustBeFriends(tx, uid, invite);
+      await freeUp(tx, uid, switchTable);
       await tx`delete from queue where user_id = ${uid}`;
       const room = await insertRoom(tx, {
         kind: 'custom', mode: c.mode, rules: customRules(c), stake: c.stake, turnSeconds: c.turnSeconds,
         visibility: c.visibility, host: uid, phase: 'lobby', phaseMs: null,
       });
       await tx`insert into room_seats (room_id, seat, user_id, name, level, ready) values (${room.id}, 0, ${uid}, ${p.display_name}, ${p.level}, true)`;
-      return { roomId: room.id, code: room.code };
+      const invited = invite ? (await sendInvite(tx, uid, invite, { roomId: room.id })).sent : false;
+      return { roomId: room.id, code: room.code, invited };
     });
   },
 
@@ -1003,12 +1109,16 @@ export const handlers = {
    * else), unless `switchTable` says to leave that table first. 'lobby' moves
    * only from a table that isn't playing; `true` also forfeits a game in progress.
    */
-  async join_room(uid: string, { code, roomId, switchTable = false }: { code?: string; roomId?: string; switchTable?: boolean | 'lobby' }) {
+  async join_room(uid: string, { code, roomId, switchTable = false }: { code?: string; roomId?: string; switchTable?: SwitchTable }) {
     return await sql.begin(async (tx) => {
       const [r] = roomId
         ? await tx`select id from rooms where id = ${roomId}`
         : await tx`select id from rooms where code = ${String(code ?? '').toUpperCase()}`;
       if (!r) throw new HttpError(404, 'room_not_found');
+      // Moving from another table touches both: take them in one fixed order, so two friends
+      // accepting each other's invites at the same moment can't end up waiting on each other.
+      const from = await activeRoomOf(tx, uid);
+      if (from && from !== r.id) await tx`select id from rooms where id in ${tx([r.id, from])} order by id for update`;
       const { room, seats } = await lockRoom(tx, r.id);
       const mine = seats.find((s) => s.user_id === uid);
       if (mine) {
@@ -1036,18 +1146,49 @@ export const handlers = {
       const free = seatsOf(room.mode).find((s) => !seats.some((x) => x.seat === s));
       if (free === undefined) throw new HttpError(409, 'room_full');
       // Everything about the new table checks out: only now leave the old one.
-      const active = await activeRoomOf(tx, uid);
-      if (active) {
-        const [cur] = await tx`select phase from rooms where id = ${active}`;
-        const playing = cur?.phase === 'playing';
-        if (!switchTable || (playing && switchTable !== true)) throw new HttpError(409, playing ? 'in_game' : 'already_in_room');
-        await vacateFor(tx, active, uid);
-      }
+      await freeUp(tx, uid, switchTable, room.id);
       await tx`delete from queue where user_id = ${uid}`;
       await tx`insert into room_seats (room_id, seat, user_id, name, level) values (${room.id}, ${free}, ${uid}, ${p.display_name}, ${p.level})`;
       await tx`update rooms set updated_at = now() where id = ${room.id}`;
+      // However they got here (pop-up, link, code), the invites to this table are answered…
+      await tx`update table_invites set status = 'accepted' where room_id = ${room.id} and to_user = ${uid} and status = 'sent'`;
+      // …and a table with no chair left stops inviting.
+      if (seats.length + 1 >= seatsOf(room.mode).length) await closeInvites(tx, room.id);
       return { roomId: room.id };
     });
+  },
+
+  /** The host sends someone home from the lobby (a friend who went quiet, a stranger at an open table). */
+  async kick(uid: string, { roomId, userId }: { roomId: string; userId: string }) {
+    return await sql.begin(async (tx) => {
+      const { room, seats } = await lockRoom(tx, roomId);
+      if (room.kind !== 'custom' || room.host !== uid) throw new HttpError(403, 'host_only');
+      if (room.phase !== 'lobby') throw new HttpError(409, 'game_in_progress');
+      const seat = seats.find((s) => s.user_id === userId && !s.is_bot);
+      if (!seat || userId === uid) return { ok: true };
+      await refundSideBets(tx, room.id, userId);
+      await tx`delete from room_seats where room_id = ${room.id} and seat = ${seat.seat}`;
+      await tx`update rooms set updated_at = now() where id = ${room.id}`;
+      return { ok: true };
+    });
+  },
+
+  /** The table I'm still sitting at, for the main screen: go back to it, or leave it from there. */
+  async my_table(uid: string) {
+    const [r] = await sql`
+      select r.id, r.code, r.kind, r.mode, r.phase, r.stake, r.rules,
+             (select count(*)::int from room_seats x where x.room_id = r.id and x.user_id is not null and not x.is_bot and x.user_id <> ${uid}) as others
+      from rooms r join room_seats s on s.room_id = r.id
+      where s.user_id = ${uid} and not s.forfeited
+        and (r.phase = 'playing' or (r.phase in ('lobby', 'ready', 'countdown') and not s.left_game))
+      order by r.created_at desc limit 1`;
+    if (!r) return { table: null };
+    return {
+      table: {
+        roomId: r.id as string, code: r.code as string, kind: r.kind as RoomDb['kind'], mode: r.mode as Mode, phase: r.phase as RoomDb['phase'],
+        stake: Number(r.stake), ruleset: rulesetOf(r.rules), others: r.others as number,
+      },
+    };
   },
 
   async take_seat(uid: string, { roomId, seat }: { roomId: string; seat: number }) {
@@ -1098,6 +1239,10 @@ export const handlers = {
    */
   async leave_room(uid: string, { roomId, forfeit = false }: { roomId: string; forfeit?: boolean }) {
     return await sql.begin(async (tx) => {
+      // Leaving a table that's already gone, or that I'm no longer at, is done — not an error
+      // (the app asks again when its first try didn't get through).
+      const [there] = await tx`select 1 from rooms r join room_seats s on s.room_id = r.id where r.id = ${roomId} and s.user_id = ${uid}`;
+      if (!there) return { ok: true, gone: true };
       const { room, seats } = await lockRoom(tx, roomId);
       const mine = mySeat(seats, uid);
       if (room.phase === 'playing') {
@@ -2171,6 +2316,7 @@ export const handlers = {
         }
       }
       await refundSideBets(tx, room.id);
+      await closeInvites(tx, room.id);
       await tx`delete from rooms where id = ${room.id}`;
       return { ok: true };
     });
@@ -2339,59 +2485,50 @@ export const handlers = {
 
   /** Invite a friend to the private table or tournament I'm in. It pops up on their screen if they're online. */
   async friend_invite(uid: string, { userId, roomId, tournamentId }: { userId: string; roomId?: string; tournamentId?: string }) {
-    const [a, b] = pair(uid, userId);
-    const [f] = await sql`select status from friendships where user_a = ${a} and user_b = ${b}`;
-    if (f?.status !== 'accepted') throw new HttpError(403, 'not_friends');
-    const [from] = await sql`select display_name from profiles where id = ${uid}`;
-    let details: Record<string, unknown>;
-    if (roomId) {
-      const [r] = await sql`
-        select r.kind, r.mode, r.stake, r.code, r.phase, r.rules,
-               (select count(*)::int from room_seats x where x.room_id = r.id) as seated
-        from rooms r join room_seats s on s.room_id = r.id and s.user_id = ${uid} and not s.left_game
-        where r.id = ${roomId}`;
-      if (!r) throw new HttpError(403, 'not_in_room');
-      if (r.kind !== 'custom' || r.phase !== 'lobby') throw new HttpError(409, 'game_in_progress');
-      if (r.seated >= seatsOf(r.mode as Mode).length) throw new HttpError(409, 'room_full');
-      details = { kind: 'room', from: from.display_name, mode: r.mode, stake: Number(r.stake), code: r.code, target: r.rules.target, ruleset: rulesetOf(r.rules) };
-    } else if (tournamentId) {
-      const [t] = await sql<TournamentDb[]>`select * from tournaments where id = ${tournamentId}`;
-      const member = t && (t.host === uid || (await sql`
-        select 1 from tournament_entries where tournament_id = ${t.id} and ${uid} in (player1, player2)`).length > 0);
-      if (!t || !member) throw new HttpError(403, 'not_member');
-      if (t.phase !== 'lobby') throw new HttpError(409, 'tournament_started');
-      details = { kind: 'tournament', from: from.display_name, mode: t.mode, stake: t.buy_in, code: t.code, name: t.name };
-    } else {
-      throw new HttpError(400, 'bad_invite');
-    }
-    // Already here (at this table, or in this tournament): no point popping an invite up on their screen.
-    const [here] = roomId
-      ? await sql`select 1 from room_seats where room_id = ${roomId} and user_id = ${userId} and not left_game`
-      : await sql`select 1 from tournament_entries where tournament_id = ${tournamentId!} and ${userId} in (player1, player2)`;
-    if (here) return { sent: false };
-    // One live invite per friend: sending again replaces it (and re-sending within 15 s does nothing).
-    const [inv] = await sql`
-      insert into table_invites (from_user, to_user, room_id, tournament_id, details)
-      values (${uid}, ${userId}, ${roomId ?? null}, ${roomId ? null : tournamentId!}, ${sql.json(details as never)})
-      on conflict (from_user, to_user) do update set
-        room_id = excluded.room_id, tournament_id = excluded.tournament_id, details = excluded.details,
-        status = 'sent', created_at = now(), expires_at = now() + interval '10 minutes'
-      where table_invites.status <> 'sent' or table_invites.created_at < now() - interval '15 seconds'
-         or table_invites.room_id is distinct from excluded.room_id
-         or table_invites.tournament_id is distinct from excluded.tournament_id
-      returning id`;
-    return { sent: !!inv };
+    return await sql.begin(async (tx) => {
+      await mustBeFriends(tx, uid, userId);
+      return await sendInvite(tx, uid, userId, { roomId, tournamentId });
+    });
   },
 
-  /** Say yes or no to an invite. Yes hands back where to go; the app then joins as usual. */
+  /**
+   * Say yes or no to an invite. Yes hands back where to go; the app then joins as usual.
+   * An invite already answered (the table was joined through its link, or the pop-up was
+   * tapped twice) is not an error: the answer just says there was nothing left to do.
+   */
   async invite_respond(uid: string, { inviteId, accept }: { inviteId: string; accept: boolean }) {
     const [inv] = await sql`
       update table_invites set status = ${accept ? 'accepted' : 'declined'}
       where id = ${inviteId} and to_user = ${uid} and status = 'sent'
       returning room_id, tournament_id, expires_at < now() as expired`;
-    if (!inv) throw new HttpError(404, 'invite_gone');
+    if (!inv) {
+      if (!accept) return { roomId: null, tournamentId: null, gone: true };
+      throw new HttpError(404, 'invite_gone');
+    }
     if (accept && inv.expired) throw new HttpError(410, 'invite_gone');
     return { roomId: inv.room_id as string | null, tournamentId: inv.tournament_id as string | null };
+  },
+
+  /**
+   * The invites to me that can still be taken, by the server's clock: not answered, not
+   * expired, and the table still waiting with a free chair (or the tournament still signing
+   * up). The pop-up only shows these, so nobody taps «Unirme» on a table that already
+   * started, filled up or closed — whatever the phone's clock says.
+   */
+  async invites_open(uid: string) {
+    const rows = await sql`
+      select i.id, i.room_id, r.phase as room_phase, r.kind as room_kind, r.mode as room_mode,
+             (select count(*)::int from room_seats x where x.room_id = r.id) as seated,
+             exists(select 1 from room_seats x where x.room_id = r.id and x.user_id = ${uid} and not x.left_game) as here,
+             t.phase as tournament_phase
+      from table_invites i
+      left join rooms r on r.id = i.room_id
+      left join tournaments t on t.id = i.tournament_id
+      where i.to_user = ${uid} and i.status = 'sent' and i.expires_at > now()`;
+    const open = rows.filter((i) => (i.room_id
+      ? i.room_kind === 'custom' && i.room_phase === 'lobby' && !i.here && i.seated < seatsOf(i.room_mode as Mode).length
+      : i.tournament_phase === 'lobby'));
+    return { open: open.map((i) => i.id as string) };
   },
 
   // --- board looks ---

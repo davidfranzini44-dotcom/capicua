@@ -9,6 +9,7 @@ import { forgetTable, rememberTable } from '../lib/lastTable';
 import { api, ApiError, supabase, type Profile } from '../lib/supabase';
 import { usePlayerStats, useRoom, type PlayerStats, type RoomData, type SeatRow } from '../lib/useRoom';
 import { useSocial } from '../lib/social';
+import { leaveTable } from '../lib/seating';
 import { allWatchers, useLinkWatchers, useSpectatorChat, useWatcherList } from '../lib/watch';
 import { ShareMatchSheet, type AirControl } from './ShareMatchSheet';
 import { setVoiceOnAir, type LinkWatchers } from '../lib/shareMatch';
@@ -33,12 +34,22 @@ const SIDE_COLORS = ['var(--us)', '#6fb7ff', 'var(--them)', '#c79bff'];
 /** Games whose "fair play" reminder this device already showed. */
 const fairReminded = new Set<string>();
 
-export function RoomScreen({ roomId, uid, profile, onLeave, onBrokeUp, onRequeue, onTournament }: {
+export function RoomScreen({ roomId, uid, profile, onLeave, onPlaying, onBrokeUp, onRequeue, onTournament }: {
   roomId: string; uid: string; profile: Profile;
-  onLeave: () => void; onBrokeUp: () => void; onRequeue: (stake: number, mode: Mode, ruleset?: Ruleset) => void; onTournament: (id: string) => void;
+  /** Back to the main screen; `notice` is shown there (e.g. the leave didn't reach the server). */
+  onLeave: (notice?: string) => void;
+  /** Tells the app whether a game is being played right now (friends see "at a table" only then). */
+  onPlaying?: (playing: boolean) => void;
+  onBrokeUp: () => void; onRequeue: (stake: number, mode: Mode, ruleset?: Ruleset) => void; onTournament: (id: string) => void;
 }) {
+  const { t } = useI18n();
   const r = useRoom(roomId, uid);
   const me = r.seats.find((s) => s.user_id === uid);
+  const phase = r.room?.phase;
+  useEffect(() => {
+    onPlaying?.(phase === 'playing' || phase === 'countdown');
+    return () => onPlaying?.(false);
+  }, [phase, onPlaying]);
   const myVoiceRoom = r.room && me ? voiceRoomFor(r.room.kind, r.room.mode, r.room.code, me.seat) : null;
   const voiceOk = myVoiceRoom !== null;
   // Spectators hear me unless I turn it off (saved on my profile; my own app enforces it in the call).
@@ -106,22 +117,43 @@ export function RoomScreen({ roomId, uid, profile, onLeave, onBrokeUp, onRequeue
     return () => clearTimeout(id);
   }, [endsAt, r.room, roomId, nudge]);
 
+  // The host sent me home from the lobby: my chair is gone while the table lives on.
+  // (Only when I'd been sitting in that lobby for a moment — a rematch that drops players who
+  // had walked out also empties chairs, and those players may simply sit down again.)
+  const leaving = useRef(false);
+  const satSince = useRef(0);
+  const seatedNow = !!me;
+  useEffect(() => {
+    if (phase !== 'lobby') { satSince.current = 0; return; }
+    if (seatedNow) { if (!satSince.current) satSince.current = Date.now(); return; }
+    if (!satSince.current || leaving.current || Date.now() - satSince.current < 1500) return;
+    satSince.current = 0;
+    forgetTable();
+    onLeave(t.myTable.removed);
+  }, [seatedNow, phase, onLeave, t]);
+
   if (!r.room) return <div className="screen center"><p>…</p></div>;
 
+  // Leaving has to reach the server: if it doesn't, the main screen says so and keeps the
+  // table's card up (with «Salir de la mesa») instead of pretending I left.
   const leave = async () => {
+    if (leaving.current) return;
+    leaving.current = true;
     voice.leave();
     // Mid-game this only hands the chair to the server; the game stays yours to come back to.
     const midGame = r.room?.phase === 'playing';
-    await api('leave_room', { roomId }).catch(() => {});
+    const ok = await leaveTable(roomId);
     if (!midGame) forgetTable();
-    onLeave();
+    onLeave(ok ? undefined : t.myTable.leaveFailed);
   };
   // Give the game up for good: a bot finishes it, and I'm free to sit at another table.
   const forfeit = async () => {
+    if (leaving.current) return;
+    leaving.current = true;
     voice.leave();
-    await api('leave_room', { roomId, forfeit: true }).catch(() => {});
+    const ok = await leaveTable(roomId, true);
     forgetTable();
-    onLeave();
+    onLeave(ok ? undefined : t.myTable.leaveFailed);
   };
 
   if (r.room.phase === 'playing' || (r.room.phase === 'finished' && r.game)) {
@@ -132,9 +164,10 @@ export function RoomScreen({ roomId, uid, profile, onLeave, onBrokeUp, onRequeue
         hear={{ on: spectatorsHear, set: setSpectatorsHear }} link={linkWatchers} air={air}
         onTournament={tournamentId ? () => { voice.leave(); forgetTable(); onTournament(tournamentId); } : undefined}
         onPlayAnother={async () => {
+          leaving.current = true;
           voice.leave();
           forgetTable();
-          await api('leave_room', { roomId }).catch(() => {});
+          await leaveTable(roomId);
           onRequeue(r.room!.stake, r.room!.mode, r.room!.rules.ruleset === 'arcade' ? 'arcade' : 'traditional');
         }}
       />
@@ -182,6 +215,8 @@ export function Pregame({ r, uid, profile, voice, voiceControl, onLeave }: {
   const me = r.seats.find((s) => s.user_id === uid);
   const isHost = room.host === uid;
   const humanIds = r.seats.filter((s) => s.user_id && !s.is_bot).map((s) => s.user_id!);
+  /** The host can send someone home while the table is still waiting. */
+  const canKick = isHost && room.kind === 'custom' && room.phase === 'lobby';
   const stats = usePlayerStats(humanIds);
   const secs = useSecondsLeft(room.phase_ends_at);
 
@@ -352,14 +387,26 @@ export function Pregame({ r, uid, profile, voice, voiceControl, onLeave }: {
         <ProfileCard
           stats={stats[card]}
           onClose={() => setCard(null)}
-          actions={voice?.status === 'on' && card !== uid ? (
-            <button className="btn ghost wide" onClick={() => voice.togglePeer(card)}>
-              {voice.mutedPeers.has(card) ? t.fair.unmute : t.fair.mute}
-            </button>
+          actions={card !== uid && (voice?.status === 'on' || canKick) ? (
+            <>
+              {voice?.status === 'on' && (
+                <button className="btn ghost wide" onClick={() => voice.togglePeer(card)}>
+                  {voice.mutedPeers.has(card) ? t.fair.unmute : t.fair.mute}
+                </button>
+              )}
+              {canKick && (
+                <button className="btn danger wide" onClick={() => {
+                  const who = stats[card]?.display_name ?? '';
+                  if (!confirm(`${t.kick.confirm} ${who}?`)) return;
+                  setCard(null);
+                  run(() => api('kick', { roomId: room.id, userId: card }));
+                }}>{t.kick.button}</button>
+              )}
+            </>
           ) : undefined}
         />
       )}
-      {inviting && <InviteFriendsSheet target={{ roomId: room.id }} onClose={() => setInviting(false)} />}
+      {inviting && <InviteFriendsSheet target={{ roomId: room.id }} seated={humanIds} onClose={() => setInviting(false)} />}
     </div>
   );
 }

@@ -12,7 +12,7 @@ import type { Voice } from '../lib/useVoice';
 import { VoiceButton } from '../ui/VoiceButton';
 import type { RoomData, RoomRow, SeatRow } from '../lib/useRoom';
 import '../index.css';
-import { CustomForm, MainScreen, NamePrompt, PhotoPicker, QueueScreen, RenameSheet } from '../ui/Online';
+import { CustomForm, InGameSheet, MainScreen, NamePrompt, PhotoPicker, QueueScreen, RenameSheet } from '../ui/Online';
 import { OnlineTable, Pregame, ProfileCard } from '../ui/RoomScreen';
 import { ChestReveal, ChestSlots } from '../ui/Chests';
 import { ShopTab } from '../ui/Shop';
@@ -32,7 +32,8 @@ import { FriendsSection, InviteFriendsSheet, InviteToast, PushRow, QuickInviteSh
 import { MissionsSheet } from '../ui/Missions';
 import type { Missions, Mission } from '../lib/missions';
 import type { Push } from '../lib/push';
-import { HomeTab, SettingsSheet } from '../ui/MainScreen';
+import { GameShell, HomeTab, SettingsSheet, TopBar } from '../ui/MainScreen';
+import type { MyTable } from '../lib/seating';
 import { PrizeBanner, PrizeClaimSheet } from '../ui/Prizes';
 import type { PrizeClaim } from '../lib/prizes';
 import { PushPromptSheet } from '../ui/PushPrompt';
@@ -98,12 +99,12 @@ const sampleFriends: Friend[] = [
 ];
 const sampleInvite: Invite = {
   id: 'i1', from_user: 'f-yoka', to_user: 'me', room_id: 'r9', tournament_id: null, status: 'sent',
-  expires_at: new Date(Date.now() + 600_000).toISOString(),
+  created_at: new Date(Date.now() - 60_000).toISOString(), expires_at: new Date(Date.now() + 600_000).toISOString(),
   details: { kind: 'room', from: 'Yokasta', mode: '2v2', stake: 500, code: 'QWER', target: 150 },
 };
 const sampleTournamentInvite: Invite = {
   id: 'it1', from_user: 'f-robert', to_user: 'me', room_id: null, tournament_id: 'tour-1', status: 'sent',
-  expires_at: new Date(Date.now() + 600_000).toISOString(),
+  created_at: new Date(Date.now() - 60_000).toISOString(), expires_at: new Date(Date.now() + 600_000).toISOString(),
   details: { kind: 'tournament', from: 'Robert', mode: '2v2', stake: 1000, code: 'PAREJ', name: 'Parejas del viernes' },
 };
 const fakeSocial = (over: Partial<Social> = {}): Social => ({
@@ -111,7 +112,7 @@ const fakeSocial = (over: Partial<Social> = {}): Social => ({
   online: new Map([['f-yoka', 'online'], ['f-robert', 'online'], ['f-chelo', 'playing'], ['f-kirsy', 'online']]),
   stateOf: (id) => sampleFriends.find((f) => f.id === id)?.state ?? 'none',
   request: async () => ({ status: 'pending', name: 'Toño' }), respond: async () => {}, remove: async () => {},
-  invite: async () => true, answer: async () => ({ roomId: null, tournamentId: null }), hide: () => {},
+  invite: async () => true, answer: async () => ({ roomId: null, tournamentId: null }), hide: () => {}, recheck: async () => {},
   ...over,
 });
 /** A look state that remembers picks locally, for trying the picker. */
@@ -459,7 +460,7 @@ function Screen({ s }: { s: string }) {
     if (s === 'home-prize') {
       return (
         <div className="game-shell"><main className="game-body tab-home">
-          <HomeTab profile={profile} guest={false} online dailyReady activeRoom={null} onResume={noop} onDaily={noop} onAvatar={noop}
+          <HomeTab profile={profile} guest={false} online dailyReady onResume={noop} onDaily={noop} onAvatar={noop}
             onMode={noop} chests={null} prizeBanner={<PrizeBanner claims={[claim]} onOpen={noop} />} />
         </main></div>
       );
@@ -486,7 +487,7 @@ function Screen({ s }: { s: string }) {
     const featured = list.filter((x) => x.featured && !x.member);
     return (
       <div className="game-shell"><main className="game-body tab-home">
-        <HomeTab profile={profile} guest={false} online dailyReady activeRoom={null} onResume={noop} onDaily={noop} onAvatar={noop}
+        <HomeTab profile={profile} guest={false} online dailyReady onResume={noop} onDaily={noop} onAvatar={noop}
           onMode={noop} chests={null}
           tournaments={<EventMedals list={featured} onOpen={noop} />} />
       </main></div>
@@ -719,11 +720,43 @@ function Screen({ s }: { s: string }) {
       </SocialContext.Provider>
     );
   }
-  if (s === 'invite-sheet') {
-    return <SocialContext.Provider value={fakeSocial()}><InviteFriendsSheet target={{ roomId: 'r1' }} onClose={noop} /></SocialContext.Provider>;
+  if (s === 'invite-sheet' || s === 'invite-sheet-states') {
+    // invite-sheet-states: one friend per state — sitting here, coming, said no, never answered, just invited.
+    const at = (mins: number) => new Date(Date.now() + mins * 60_000).toISOString();
+    const row = (id: string, to: string, status: Invite['status'], expires: number): Invite =>
+      ({ ...sampleInvite, id, from_user: 'me', to_user: to, room_id: 'r1', status, created_at: at(-3), expires_at: at(expires) });
+    const sent = s === 'invite-sheet' ? undefined : [
+      row('s1', 'f-yoka', 'accepted', 7), row('s2', 'f-robert', 'declined', 7), row('s3', 'f-chelo', 'sent', -1), row('s4', 'f-papo', 'sent', 7),
+    ];
+    const friends = s === 'invite-sheet' ? sampleFriends : [...sampleFriends, { id: 'f-long', name: 'el papá de ustedes', avatar: null, xp: 9_000, state: 'friend' as const }];
+    return (
+      <SocialContext.Provider value={fakeSocial(sent ? { sent, friends } : {})}>
+        <InviteFriendsSheet target={{ roomId: 'r1' }} seated={s === 'invite-sheet' ? undefined : ['f-long']} onClose={noop} />
+      </SocialContext.Provider>
+    );
   }
-  if (s === 'quick-invite') {
-    return <SocialContext.Provider value={fakeSocial()}><QuickInviteSheet friend={sampleFriends[1]} onClose={noop} onRoom={noop} onCustom={noop} /></SocialContext.Provider>;
+  if (s === 'quick-invite' || s === 'quick-invite-mine') {
+    const mine: MyTable | null = s === 'quick-invite-mine' ? { roomId: 'r1', code: 'KSNP', kind: 'custom', mode: '2v2', phase: 'lobby', stake: 0, ruleset: 'traditional', others: 1 } : null;
+    return <SocialContext.Provider value={fakeSocial()}><QuickInviteSheet friend={sampleFriends[1]} myTable={mine} onClose={noop} onRoom={noop} onCustom={noop} /></SocialContext.Provider>;
+  }
+  if (s.startsWith('home-table')) {
+    // Still sitting at a table: a lobby left open, a game walked out of, a matched public table, a tournament match.
+    const base: MyTable = { roomId: 'r1', code: 'KSNP', kind: 'custom', mode: '2v2', phase: 'lobby', stake: 0, ruleset: 'traditional', others: 1 };
+    const table: MyTable = s === 'home-table-playing' ? { ...base, phase: 'playing', stake: 5000 }
+      : s === 'home-table-public' ? { ...base, kind: 'public', phase: 'ready', stake: 1000 }
+      : s === 'home-table-tournament' ? { ...base, kind: 'tournament', phase: 'playing' }
+      : s === 'home-table-arcade' ? { ...base, ruleset: 'arcade' }
+      : base;
+    return (
+      <GameShell tab="home" onTab={noop} top={<TopBar profile={profile} onSettings={noop} onCoins={noop} onLevel={noop} />}>
+        <HomeTab profile={profile} guest={false} online dailyReady table={table} onResume={noop} onLeaveTable={noop} onDaily={noop} onAvatar={noop}
+          notice={s === 'home-table-notice' ? 'No se pudo salir de la mesa. Revisa tu conexión y toca «Salir de la mesa» otra vez.' : undefined}
+          onMode={noop} onArcade={noop} chests={null} />
+      </GameShell>
+    );
+  }
+  if (s === 'in-game-ask') {
+    return <><div className="game-shell"><main className="game-body" /></div><InGameSheet onChoice={noop} /></>;
   }
   if (s === 'looks') {
     return <PreviewLook><div className="game-shell"><main className="game-body"><div className="tab-page"><LookPicker /></div></main></div></PreviewLook>;
@@ -906,7 +939,7 @@ function Screen({ s }: { s: string }) {
   if (s === 'home-missions') {
     return (
       <div className="game-shell"><main className="game-body tab-home">
-        <HomeTab profile={profile} guest={false} online dailyReady activeRoom={null} onResume={noop} onDaily={noop} onAvatar={noop}
+        <HomeTab profile={profile} guest={false} online dailyReady onResume={noop} onDaily={noop} onAvatar={noop}
           onMode={noop} chests={null} missions={{ done: 2, total: 3, claimable: 1, onOpen: noop }} />
       </main></div>
     );

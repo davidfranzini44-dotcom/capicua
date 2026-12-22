@@ -8,6 +8,7 @@ import { levelFromXp, MODES, SALAS, sideBetMultiplier, xpForLevel } from '../../
 import { useI18n } from '../i18n';
 import { snoozeInstall, type Install } from '../lib/install';
 import type { Profile } from '../lib/supabase';
+import type { MyTable } from '../lib/seating';
 import { isSoundOn, setSoundOn } from '../quickchat';
 import { Avatar } from './common';
 import { TileShape } from './Tile';
@@ -91,9 +92,13 @@ export interface HomeProps {
   /** Online play configured (Supabase keys present). */
   online: boolean;
   dailyReady: boolean;
-  activeRoom: string | null;
+  /** The table this player is still sitting at (a game they walked out of, a lobby left open…). */
+  table?: MyTable | null;
   notice?: string | null;
   onResume: () => void;
+  /** Get up from that table right here, without opening it. */
+  onLeaveTable?: () => void;
+  leavingTable?: boolean;
   onDaily: () => void;
   onAvatar: () => void;
   onMode: (mode: Mode) => void;
@@ -149,15 +154,13 @@ export function HomeTab(p: HomeProps) {
         <button className="guest-strip" onClick={p.onLinkGoogle}>👤 {t.guestBanner} <b>{t.linkGoogle} →</b></button>
       )}
       {p.notice && <p className="home-notice">{p.notice}</p>}
+      {p.table && <MyTableCard table={p.table} onResume={p.onResume} onLeave={p.onLeaveTable} leaving={p.leavingTable} />}
       {p.prizeBanner}
 
       <section className="stage">
         <HeroArt />
         {p.tournaments}
         <div className={`mode-stack ${p.onArcade ? 'with-arcade' : ''}`}>
-          {p.activeRoom && (
-            <button className="resume-btn" onClick={p.onResume}>▶ {t.resumeGame}</button>
-          )}
           {MODES.map((m) => (
             <button key={m} className={`mode-btn mode-${m}`} onClick={() => p.onMode(m)}>
               <span className="mode-icon"><ModeIcon mode={m} /></span>
@@ -180,6 +183,41 @@ export function HomeTab(p: HomeProps) {
       </section>
 
       {p.chests}
+    </div>
+  );
+}
+
+/**
+ * "You're still sitting at a table": what it is, the way back in, and the way out — so being
+ * left over at a table never blocks the rest of the menu. A tournament match can't be left
+ * from here (its bracket decides).
+ */
+export function MyTableCard({ table, onResume, onLeave, leaving }: {
+  table: MyTable; onResume: () => void; onLeave?: () => void; leaving?: boolean;
+}) {
+  const { t } = useI18n();
+  const playing = table.phase === 'playing';
+  const title = table.kind === 'tournament' ? t.myTable.tournament
+    : playing ? t.myTable.playing
+    : table.kind === 'public' ? t.myTable.ready
+    : t.myTable.waiting;
+  const what = [
+    table.kind === 'custom' ? `${t.myTable.table} ${table.code}` : table.kind === 'public' ? (table.stake === 0 ? t.friendly : `${t.sala} ${table.stake.toLocaleString()}`) : null,
+    table.ruleset === 'arcade' ? `⚡ ${t.arcade.name}` : t.modes[table.mode].name,
+    table.kind === 'custom' ? (table.stake ? `🪙 ${table.stake.toLocaleString()}` : t.free) : null,
+  ].filter(Boolean).join(' · ');
+  return (
+    <div className={`my-table ${playing ? 'playing' : 'waiting'}`} role="status">
+      <span className="my-table-text">
+        <b>{title}</b>
+        <small>{what}</small>
+      </span>
+      <span className="my-table-actions">
+        <button className="resume-btn" onClick={onResume}>▶ {t.myTable.back}</button>
+        {onLeave && table.kind !== 'tournament' && (
+          <button className="my-table-leave" disabled={leaving} onClick={onLeave}>{playing ? t.myTable.forfeit : t.myTable.leave}</button>
+        )}
+      </span>
     </div>
   );
 }
