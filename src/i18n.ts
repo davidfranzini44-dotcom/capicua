@@ -485,7 +485,7 @@ const dict = {
     patio: {
       tagline: 'DOMINÓ DOMINICANO',
       merry: '¡FELIZ NAVIDAD!', aguinaldo: 'Aguinaldo',
-      yourChair: 'Tu silla', keeps: 'Te guarda la silla', invitesYou: 'te invita a su mesa',
+      yourChair: 'Tu silla', expiresIn: 'Vence en',
       yourTable: 'Tu mesa', freeChair: 'Invitar', you: 'Tú',
     },
     myTable: {
@@ -1380,7 +1380,7 @@ const dict = {
     patio: {
       tagline: 'DOMINICAN DOMINOES',
       merry: 'MERRY CHRISTMAS!', aguinaldo: 'Holiday gift',
-      yourChair: 'Your chair', keeps: 'Holding your chair', invitesYou: 'invites you to their table',
+      yourChair: 'Your chair', expiresIn: 'Expires in',
       yourTable: 'Your table', freeChair: 'Invite', you: 'You',
     },
     myTable: {

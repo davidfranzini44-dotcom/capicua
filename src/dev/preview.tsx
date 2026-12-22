@@ -14,7 +14,7 @@ import type { RoomData, RoomRow, SeatRow } from '../lib/useRoom';
 import '../lib/skin';
 import '../index.css';
 import '../ui/patio.css';
-import { CustomForm, InGameSheet, MainScreen, NamePrompt, PhotoPicker, QueueScreen, RenameSheet } from '../ui/Online';
+import { CodeSheet, CoinsSheet, CustomForm, InGameSheet, MainScreen, NamePrompt, PhotoPicker, QueueScreen, RenameSheet } from '../ui/Online';
 import { OnlineTable, Pregame, ProfileCard } from '../ui/RoomScreen';
 import { ChestReveal, ChestSlots } from '../ui/Chests';
 import { ShopTab } from '../ui/Shop';
@@ -34,7 +34,7 @@ import { FriendsSection, InviteFriendsSheet, InviteToast, PushRow, QuickInviteSh
 import { MissionsSheet } from '../ui/Missions';
 import type { Missions, Mission } from '../lib/missions';
 import type { Push } from '../lib/push';
-import { GameShell, HomeTab, SettingsSheet, TopBar } from '../ui/MainScreen';
+import { ArcadeSheet, GameShell, HomeTab, ModeSheet, RulesSheet, SettingsSheet, TopBar } from '../ui/MainScreen';
 import type { MyTable } from '../lib/seating';
 import { PrizeBanner, PrizeClaimSheet } from '../ui/Prizes';
 import type { PrizeClaim } from '../lib/prizes';
@@ -701,12 +701,29 @@ function Screen({ s }: { s: string }) {
       </div>
     );
   }
+  if (s.startsWith('invite-card')) {
+    // El patio: an invite arriving on the menus opens as a card. invite-card | invite-card-1v1 | invite-card-arcade
+    // | invite-card-torneo | invite-card-largo (12-letter name) | invite-card-juego (accepting would forfeit a game).
+    const inv: Invite = s.includes('torneo') ? sampleTournamentInvite
+      : { ...sampleInvite, expires_at: new Date(Date.now() + 581_000).toISOString(), details: {
+        ...sampleInvite.details,
+        ...(s.includes('1v1') ? { mode: '1v1', stake: 0, target: 100 } : {}),
+        ...(s.includes('arcade') ? { ruleset: 'arcade', stake: 0 } : {}),
+        ...(s.includes('largo') ? { from: 'Hermenegildo' } : {}),
+      } };
+    return (
+      <SocialContext.Provider value={fakeSocial({ invites: [inv] })}>
+        <Screen s="inicio" />
+        <InviteToast onRoom={noop} onTournament={noop} join={async (roomId, forfeit) => (forfeit || !s.includes('juego') ? { roomId } : 'in_game')} />
+      </SocialContext.Provider>
+    );
+  }
   if (s === 'invite-in-game') {
     // Invited while playing: Unirme warns that accepting forfeits the game in progress.
     return (
       <SocialContext.Provider value={fakeSocial({ invites: [sampleInvite] })}>
         <div className="game-shell"><main className="game-body" /></div>
-        <InviteToast onRoom={noop} onTournament={noop} join={async (roomId, forfeit) => (forfeit ? { roomId } : 'in_game')} />
+        <InviteToast compact onRoom={noop} onTournament={noop} join={async (roomId, forfeit) => (forfeit ? { roomId } : 'in_game')} />
       </SocialContext.Provider>
     );
   }
@@ -740,6 +757,25 @@ function Screen({ s }: { s: string }) {
   if (s === 'quick-invite' || s === 'quick-invite-mine') {
     const mine: MyTable | null = s === 'quick-invite-mine' ? { roomId: 'r1', code: 'KSNP', kind: 'custom', mode: '2v2', phase: 'lobby', stake: 0, ruleset: 'traditional', others: 1 } : null;
     return <SocialContext.Provider value={fakeSocial()}><QuickInviteSheet friend={sampleFriends[1]} myTable={mine} onClose={noop} onRoom={noop} onCustom={noop} /></SocialContext.Provider>;
+  }
+  if (s.startsWith('sheet-')) {
+    // The sheets that open from Inicio and the top bar, over Inicio itself:
+    // sheet-1v1 | sheet-2v2 | sheet-ffa (salas; add -pobre for a balance that locks the big ones, -fuera signed out)
+    // | sheet-arcade | sheet-rules | sheet-settings | sheet-coins | sheet-coins-invitado | sheet-code.
+    const poor: Profile = { ...profile, chips: 640 };
+    const who = s.includes('fuera') ? null : s.includes('pobre') ? poor : profile;
+    const mode = (['1v1', '2v2', 'ffa'] as const).find((m) => s.includes(m));
+    return (
+      <>
+        <Screen s="inicio" />
+        {mode && <ModeSheet mode={mode} profile={who} guest={false} online onSala={noop} onPractice={noop} onSignIn={noop} onClose={noop} />}
+        {s.includes('arcade') && <ArcadeSheet profile={who} online onPractice={noop} onOnline={noop} onPrivate={noop} onSignIn={noop} onClose={noop} />}
+        {s.includes('rules') && <RulesSheet onClose={noop} />}
+        {s.includes('settings') && <SettingsSheet onClose={noop} onInstall={noop} />}
+        {s.includes('coins') && <CoinsSheet profile={s.includes('pobre') ? poor : profile} guest={s.includes('invitado')} onClose={noop} onError={noop} onLinkGoogle={noop} />}
+        {s.includes('code') && <CodeSheet onClose={noop} onJoined={noop} onTournament={noop} />}
+      </>
+    );
   }
   if (s.startsWith('inicio')) {
     // The whole Inicio as a signed-in player sees it: top bar, sign, the four modes, gift / invite / missions, chests, tabs.

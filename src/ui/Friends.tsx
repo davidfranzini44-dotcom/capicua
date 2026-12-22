@@ -13,7 +13,9 @@ import { usePlayerStats, type PlayerStats } from '../lib/useRoom';
 import { Avatar, useErrorText } from './common';
 import { ProfileCard } from './ProfileCard';
 import { Sheet } from './MainScreen';
-import { BellIcon, CheckIcon, EyeIcon, HandshakeIcon, ShareNetworkIcon, UserPlusIcon, UsersThreeIcon, XIcon } from '@phosphor-icons/react';
+import { BellIcon, CheckIcon, ClockIcon, EyeIcon, HandshakeIcon, ShareNetworkIcon, TrophyIcon, UserPlusIcon, UsersThreeIcon, XIcon } from '@phosphor-icons/react';
+import { PATIO } from '../lib/skin';
+import { Chair } from './patio';
 import './social.css';
 
 /** Online friends first, then by name. */
@@ -391,10 +393,12 @@ export function InviteFriendsSheet({ target, seated, onClose }: {
 }
 
 /** A friend invited me: shows on top of whatever screen I'm on (not at a table). */
-export function InviteToast({ onRoom, onTournament, join = joinInvitedRoom }: {
+export function InviteToast({ onRoom, onTournament, join = joinInvitedRoom, compact = false }: {
   onRoom: (roomId: string) => void; onTournament: (id: string) => void;
   /** How to sit at the invited table (the design preview swaps in a fake server). */
   join?: typeof joinInvitedRoom;
+  /** El patio: keep it to the small strip at the top (a table is on screen), not the full card. */
+  compact?: boolean;
 }) {
   const s = useSocial();
   const { t } = useI18n();
@@ -417,9 +421,20 @@ export function InviteToast({ onRoom, onTournament, join = joinInvitedRoom }: {
   // While it's on screen, keep asking the server whether the table is still there to join:
   // an invite to a table that started, filled up or closed takes itself down.
   const recheck = s?.recheck;
+  // El patio: the invite opens as a card; tapping outside folds it into the strip at the top (nothing is answered).
+  const [folded, setFolded] = useState(false);
+  // …and it says how long the invite still stands, counted from its own expiry time.
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (!PATIO || !invId) return;
+    setNow(Date.now());
+    const id = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(id);
+  }, [invId]);
   useEffect(() => {
     setError(null);
     setWarn(null);
+    setFolded(false);
     if (!invId || !recheck) return;
     const id = setInterval(() => { if (document.visibilityState === 'visible') void recheck(); }, 20_000);
     return () => clearInterval(id);
@@ -464,12 +479,69 @@ export function InviteToast({ onRoom, onTournament, join = joinInvitedRoom }: {
     }
   };
   const warning = warn === inv.id;
+  const leftSec = Math.max(0, Math.round((new Date(inv.expires_at).getTime() - now) / 1000));
+  const left = `${Math.floor(leftSec / 60)}:${String(leftSec % 60).padStart(2, '0')}`;
+  if (PATIO && !compact && !folded) {
+    const tour = d.kind === 'tournament';
+    const facts = (tour
+      ? [t.modes[d.mode]?.name ?? d.mode, d.stake ? `🪙 ${d.stake.toLocaleString()}` : null]
+      : d.ruleset === 'arcade' ? [`⚡ ${t.arcade.name}`, t.arcade.goal, t.free]
+      : [t.modes[d.mode]?.name ?? d.mode, d.target ? `${t.targetLbl} ${d.target}` : null, d.stake ? `🪙 ${d.stake.toLocaleString()}` : t.free]
+    ).filter(Boolean) as string[];
+    // A 1 vs 1 table has two chairs; everything else has four. Who else is sitting there isn't known here,
+    // so the other two are drawn as plain chairs.
+    const two = !tour && d.mode === '1v1' && d.ruleset !== 'arcade';
+    return (
+      <div className="p-invite-back" onClick={() => setFolded(true)}>
+        <div className={`p-invite p-card ${warning ? 'warning' : ''}`} role="alertdialog" aria-label={`${d.from} ${tour ? t.social.invitesYouTour : t.social.invitesYou}`}
+          onClick={(e) => e.stopPropagation()}>
+          <div className="p-invite-head">
+            <span className="p-av"><Avatar name={d.from} url={friend?.avatar} /></span>
+            <span className="p-invite-who"><b>{d.from}</b><small>{tour ? t.social.invitesYouTour : t.social.invitesYou}</small></span>
+          </div>
+          {tour ? (
+            <div className="p-invite-tour"><TrophyIcon weight="fill" aria-hidden /><b>{d.name}</b></div>
+          ) : (
+            <div className={`p-invite-scene ${two ? 'two' : ''}`} aria-hidden>
+              <span className="p-seat top">
+                <i className="p-plate">{d.from}</i>
+                <Chair color="amb"><span className="p-pers"><span className="p-av"><Avatar name={d.from} url={friend?.avatar} /></span></span></Chair>
+              </span>
+              {!two && <span className="p-seat left"><Chair rot={270} /></span>}
+              {!two && <span className="p-seat right"><Chair rot={90} /></span>}
+              <span className="p-seat bottom">
+                <Chair color="blue" rot={180} mine />
+                <i className="p-tag">{t.patio.yourChair}</i>
+              </span>
+              <span className="p-mini-table p-wood"><span className="p-felt" /></span>
+            </div>
+          )}
+          <div className="p-invite-facts p-slate">{facts.map((f) => <span key={f}>{f}</span>)}</div>
+          <p className="p-invite-time"><ClockIcon weight="bold" aria-hidden /> {t.patio.expiresIn} <b>{left}</b></p>
+          {warning && <p className="p-invite-warn"><b>⚠️ {t.social.inGame}.</b> {t.social.forfeitWarn.replace('{xp}', String(-LEAVER_XP))}</p>}
+          {error && <p className="error">{error}</p>}
+          {warning ? (
+            <div className="p-invite-actions">
+              <button className="btn danger" disabled={busy} onClick={() => accept(true)}>{t.social.forfeitGo}</button>
+              <button className="btn ghost" disabled={busy} onClick={() => setWarn(null)}>{t.social.keepPlaying}</button>
+            </div>
+          ) : (
+            <div className="p-invite-actions">
+              <button className="btn primary big" disabled={busy} onClick={() => accept()}>{t.social.join}</button>
+              <button className="link-btn" disabled={busy} onClick={() => { s.answer(inv, false).catch(() => {}); }}>{t.social.notNow}</button>
+            </div>
+          )}
+        </div>
+      </div>
+    );
+  }
   return (
     <div className={`invite-toast ${warning ? 'warning' : ''}`} role="alertdialog" aria-label={t.social.invitesYou}>
       <span className="avatar"><Avatar name={d.from} url={friend?.avatar} /></span>
-      <span className="invite-main">
+      {/* El patio, folded from the card: a tap on the text opens the card again. */}
+      <span className="invite-main" onClick={PATIO && !compact ? () => setFolded(false) : undefined}>
         <b>{d.from} {d.kind === 'tournament' ? t.social.invitesYouTour : t.social.invitesYou}</b>
-        <small>{what}</small>
+        <small>{what}{PATIO && <span className="p-invite-left"> · <ClockIcon weight="bold" aria-hidden /> {left}</span>}</small>
         {warning && <small className="invite-warn"><b>⚠️ {t.social.inGame}.</b> {t.social.forfeitWarn.replace('{xp}', String(-LEAVER_XP))}</small>}
         {error && <small className="error">{error}</small>}
       </span>

@@ -311,7 +311,7 @@ export function Online() {
         <SeatContext.Provider value={seat}>
           {screen}
           {/* Everywhere, a table included: accepting from a game in progress warns before forfeiting it. */}
-          <InviteToast onRoom={(roomId) => setView({ kind: 'room', roomId })} onTournament={(id) => setView({ kind: 'tournament', id })} />
+          <InviteToast compact={view.kind !== 'main'} onRoom={(roomId) => setView({ kind: 'room', roomId })} onTournament={(id) => setView({ kind: 'tournament', id })} />
           {asking && <InGameSheet onChoice={asking.done} />}
         </SeatContext.Provider>
       </SocialContext.Provider>
@@ -661,7 +661,7 @@ export function MainScreen(p: MainProps) {
   );
 }
 
-function CoinsSheet({ profile, guest, onClose, onError, onLinkGoogle }: {
+export function CoinsSheet({ profile, guest, onClose, onError, onLinkGoogle }: {
   profile: Profile; guest: boolean; onClose: () => void; onError: (e: string) => void; onLinkGoogle: () => void;
 }) {
   const { t } = useI18n();
@@ -699,7 +699,7 @@ function CoinsSheet({ profile, guest, onClose, onError, onLinkGoogle }: {
 }
 
 /** One box for both: 4 letters = a table, 5 letters = a tournament. */
-function CodeSheet({ onClose, onJoined, onTournament }: { onClose: () => void; onJoined: (roomId: string) => void; onTournament: (code: string) => void }) {
+export function CodeSheet({ onClose, onJoined, onTournament }: { onClose: () => void; onJoined: (roomId: string) => void; onTournament: (code: string) => void }) {
   const { t } = useI18n();
   const errText = useErrorText();
   const seat = useSeat();

@@ -177,6 +177,13 @@ html[data-look=patio] .btn.primary:active:not(:disabled), html[data-look=patio] 
 html[data-look=patio] .btn.ghost { background: var(--p-iv-bg); border: 0; color: var(--p-ink); }
 html[data-look=patio] .btn.danger { color: #c23328; background: var(--p-iv-bg); box-shadow: 0 5px 0 #d58f86, inset 0 2px 0 #fff, inset 0 0 0 2.4px var(--p-red), var(--p-castS); }
 html[data-look=patio] .btn.wa { background: linear-gradient(#3fdc7a, #1fb457); color: #05361a; box-shadow: 0 5px 0 #128c4a, inset 0 2px 0 rgba(255,255,255,.4), var(--p-castS); }
+html[data-look=patio] .btn.arcade-invite { background: linear-gradient(#c7a4ff, #6a3fe0); color: #fff; box-shadow: 0 5px 0 #44249c, inset 0 2px 0 rgba(255,255,255,.4), var(--p-castS); text-shadow: 0 1.5px 0 rgba(0,0,0,.22); }
+html[data-look=patio] .btn.small { padding: 9px 12px 6px; font-size: .9rem; border-radius: 12px; box-shadow: 0 3px 0 var(--p-ivE), inset 0 2px 0 #fff; }
+html[data-look=patio] .btn.primary.small { box-shadow: 0 3px 0 var(--p-goD), inset 0 2px 0 rgba(255,255,255,.35); }
+html[data-look=patio] .btn.danger.small { box-shadow: 0 3px 0 #d58f86, inset 0 2px 0 #fff, inset 0 0 0 2px var(--p-red); }
+html[data-look=patio] .btn.small:active:not(:disabled) { transform: translateY(2px); }
+html[data-look=patio] .big-btn { padding: 15px 16px 12px; font-size: 1.15rem; }
+html[data-look=patio] .big-btn small { font: 700 .82rem/1.2 var(--p-label); opacity: .85; }
 html[data-look=patio] .btn:disabled { opacity: .6; }
 html[data-look=patio] .btn small { font-family: var(--p-label); }
 html[data-look=patio] .icon-btn {
@@ -537,6 +544,107 @@ html[data-look=patio] .sr-meta { font: 800 .74rem/1.25 var(--p-label); opacity: 
 html[data-look=patio] .sr-pot { font: 800 1.15rem/1 var(--p-num); }
 html[data-look=patio] .practice-row small { font-family: var(--p-label); font-weight: 700; color: var(--p-soft); opacity: 1; }
 html[data-look=patio] .arcade-powers-mini li { background: rgba(245,242,231,.12); color: var(--p-chalk); }
+@media (max-height: 600px) {
+  html[data-look=patio] .game-sheet.mode-sheet { padding-top: 38px; }
+  html[data-look=patio] .sheet-icon { width: 88px; height: 62px; top: -34px; border-radius: 15px; }
+  html[data-look=patio] .sala-row { padding: 7px 12px 5px; border-radius: 14px; }
+  html[data-look=patio] .practice-row { padding-top: 10px; padding-bottom: 8px; }
+}
+
+/* ---------- the invite pop-up ---------- */
+/* On the menus it is a card: who invites, the table from above with «Tu silla», what is played and how
+   long the invite stands. With a table on screen (and when folded) it is the strip at the top. */
+html[data-look=patio] .p-invite-back {
+  position: fixed; inset: 0; z-index: 40; display: grid; place-items: center; padding: calc(12px + env(safe-area-inset-top)) 22px calc(12px + env(safe-area-inset-bottom));
+  background: rgba(28,34,30,.58); animation: p-fade .2s ease;
+}
+@keyframes p-fade { from { opacity: 0; } }
+@keyframes p-pop { from { transform: translateY(18px) scale(.94); opacity: 0; } }
+html[data-look=patio] .p-invite {
+  width: min(346px, 100%); max-height: 100%; overflow: hidden auto; padding: 14px 14px 10px; border-radius: 22px;
+  display: flex; flex-direction: column; gap: 9px; text-align: center;
+  box-shadow: 0 6px 0 var(--p-ivE), inset 0 2px 0 #fff, 0 18px 30px rgba(0,0,0,.4); animation: p-pop .28s cubic-bezier(.2,1.3,.4,1);
+}
+html[data-look=patio] .p-invite > * { flex: none; }
+html[data-look=patio] .p-invite-head { display: flex; align-items: center; gap: 10px; text-align: left; }
+html[data-look=patio] .p-invite-head > .p-av { width: 52px; flex: none; font-size: 1.5rem; border-width: 2.5px; --a1: #f277b0; --a2: #c93d86; }
+html[data-look=patio] .p-invite-who { min-width: 0; display: flex; flex-direction: column; }
+html[data-look=patio] .p-invite-who b { font: 800 1.6rem/1.2 var(--p-num); padding: 5px 0 3px; margin: -5px 0 -7px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+html[data-look=patio] .p-invite-who small { font: 800 .95rem/1.2 var(--p-label); color: var(--p-soft); }
+html[data-look=patio] .p-invite-scene {
+  --cw: min(20vw, 9.7vh, 80px); --tw: calc(var(--cw) * 1.55); --tuck: calc(var(--tw) / 2 - var(--cw) * .09);
+  position: relative; height: calc(var(--cw) * 3.37 + 62px); border-radius: 16px; overflow: hidden;
+  background: var(--p-floor); box-shadow: inset 0 3px 8px rgba(28,40,52,.32), inset 0 0 0 1.5px rgba(150,97,47,.28);
+}
+html[data-look=patio] .p-seat { position: absolute; z-index: 1; display: grid; justify-items: center; gap: 3px; }
+html[data-look=patio] .p-seat.top { left: 50%; bottom: calc(50% + var(--tuck)); transform: translateX(-50%); }
+html[data-look=patio] .p-seat.bottom { left: 50%; top: calc(50% + var(--tuck)); transform: translateX(-50%); }
+html[data-look=patio] .p-seat.left { top: 50%; right: calc(50% + var(--tuck)); transform: translateY(-50%); }
+html[data-look=patio] .p-seat.right { top: 50%; left: calc(50% + var(--tuck)); transform: translateY(-50%); }
+html[data-look=patio] .p-seat > .p-plate {
+  font: 800 .8rem/1 var(--p-num); font-style: normal; padding: 4px 9px 2px; max-width: 13ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  position: relative; z-index: 3; box-shadow: 0 2px 0 var(--p-ivE), var(--p-castS);
+}
+html[data-look=patio] .p-tag {
+  position: relative; z-index: 3; font: 800 .78rem/1 var(--p-num); font-style: normal; letter-spacing: .07em; text-transform: uppercase; white-space: nowrap;
+  padding: 5px 12px 3px; border-radius: 12px; color: #4a2b00; background: linear-gradient(#ffcf55, #f6b530); box-shadow: 0 3px 0 var(--p-goldD), var(--p-castS);
+}
+html[data-look=patio] .p-mini-table {
+  position: absolute; left: 50%; top: 50%; width: var(--tw); height: var(--tw); margin: calc(var(--tw) / -2) 0 0 calc(var(--tw) / -2);
+  border-radius: 14px; padding: 6px; z-index: 2; display: block;
+}
+html[data-look=patio] .p-mini-table > .p-felt { position: relative; display: block; width: 100%; height: 100%; border-radius: 9px; }
+/* Two fichas face down on the little table. */
+html[data-look=patio] .p-mini-table > .p-felt::before, html[data-look=patio] .p-mini-table > .p-felt::after {
+  content: ""; position: absolute; left: 50%; top: 50%; width: 24%; height: 46%; border-radius: 4px;
+  background: linear-gradient(#fffaf0, #f1e6cb); box-shadow: 0 2px 0 #b29e72, 1.5px 3px 3px rgba(0,0,0,.35);
+}
+html[data-look=patio] .p-mini-table > .p-felt::before { transform: translate(-115%, -50%) rotate(-14deg); }
+html[data-look=patio] .p-mini-table > .p-felt::after { transform: translate(5%, -46%) rotate(9deg); }
+html[data-look=patio] .p-invite-tour {
+  display: flex; align-items: center; justify-content: center; gap: 10px; padding: 16px 12px; border-radius: 16px;
+  background: var(--p-floor); box-shadow: inset 0 3px 8px rgba(28,40,52,.32), inset 0 0 0 1.5px rgba(150,97,47,.28);
+}
+html[data-look=patio] .p-invite-tour svg { width: 44px; height: 44px; flex: none; color: var(--p-gold); filter: drop-shadow(0 2px 0 var(--p-goldD)); }
+html[data-look=patio] .p-invite-tour b { font: 800 1.3rem/1.15 var(--p-num); padding: 5px 12px 3px; border-radius: 10px; background: rgba(255,250,240,.94); box-shadow: 0 3px 0 var(--p-ivE); overflow-wrap: anywhere; }
+html[data-look=patio] .p-invite-facts {
+  display: flex; flex-wrap: wrap; justify-content: space-around; gap: 0 12px; padding: 4px 10px 5px; border-width: 4px; border-radius: 12px;
+  font: 400 1.22rem/1.25 var(--p-chalkfont); letter-spacing: .02em; box-shadow: var(--p-slate-sh);
+}
+html[data-look=patio] .p-invite-time { margin: 0; font: 800 .88rem/1 var(--p-label); color: var(--p-soft); display: flex; align-items: center; justify-content: center; gap: 5px; }
+html[data-look=patio] .p-invite-time svg { width: 16px; height: 16px; }
+html[data-look=patio] .p-invite-time b { font: 800 1.08rem/1 var(--p-num); color: var(--p-ink); font-variant-numeric: tabular-nums; padding-top: 2px; }
+html[data-look=patio] .p-invite-warn {
+  margin: 0; padding: 8px 10px; border-radius: 12px; text-align: left; font: 700 .82rem/1.3 var(--p-label); color: #5a3d00;
+  background: #fff3c4; box-shadow: inset 0 0 0 2px var(--p-gold);
+}
+html[data-look=patio] .p-invite-warn b { color: #3d2900; }
+/* While it warns about the game in progress, the little table steps aside: the warning and its two answers always fit. */
+html[data-look=patio] .p-invite.warning :is(.p-invite-scene, .p-invite-tour) { display: none; }
+html[data-look=patio] .p-invite .error { margin: 0; color: #b3261e; font: 800 .86rem/1.3 var(--p-label); }
+html[data-look=patio] .p-invite-actions { display: flex; flex-direction: column; gap: 4px; }
+html[data-look=patio] .p-invite-actions .btn { width: 100%; }
+html[data-look=patio] .p-invite-actions .btn.big { font-size: 1.5rem; padding: 14px 18px 11px; border-radius: 18px; }
+html[data-look=patio] .p-invite-actions .btn + .btn { margin-top: 6px; }
+html[data-look=patio] .p-invite-actions .link-btn { padding: 9px 8px 5px; color: var(--p-soft); font: 800 1.05rem/1 var(--p-num); text-decoration: none; }
+@media (max-width: 340px) {
+  html[data-look=patio] .p-invite-back { padding-left: 16px; padding-right: 16px; }
+  html[data-look=patio] .p-invite-facts { font-size: 1.06rem; gap: 0 8px; padding: 4px 6px 5px; }
+  html[data-look=patio] .p-invite-who b { font-size: 1.45rem; }
+}
+/* The strip. */
+html[data-look=patio] .invite-toast {
+  border: 0; border-radius: 16px; color: var(--p-ink); background: var(--p-iv-bg);
+  box-shadow: 0 4px 0 var(--p-ivE), inset 0 2px 0 #fff, 0 12px 24px rgba(0,0,0,.35);
+}
+html[data-look=patio] .invite-toast .avatar { border-color: #fff; box-shadow: 0 2px 4px rgba(0,0,0,.3); }
+html[data-look=patio] .invite-main b { font: 800 .98rem/1.15 var(--p-num); }
+html[data-look=patio] .invite-main small { font: 800 .76rem/1.25 var(--p-label); }
+html[data-look=patio] .p-invite-left { white-space: nowrap; font-variant-numeric: tabular-nums; }
+html[data-look=patio] .p-invite-left svg { width: 12px; height: 12px; vertical-align: -1.5px; }
+html[data-look=patio] .invite-main small.invite-warn { color: #6b4700; }
+html[data-look=patio] .invite-main small.invite-warn b { color: #3d2900; }
+html[data-look=patio] .invite-toast.warning { box-shadow: 0 4px 0 var(--p-goldD), inset 0 0 0 2.5px var(--p-gold), 0 12px 24px rgba(0,0,0,.35); }
 
 /* =====================================================================
    El patio en Navidad (data-season="navidad"): decoration only.
