@@ -13,6 +13,8 @@ import { ArcadeIntro, Charges, PowerBar, PowersPanel, Stars, useArcadeIntro } fr
 import { slamOf, snapshotOf, tableFx, type Bonus, type FxSnapshot } from '../lib/tableFx';
 import { chargeOf, SLAM_IMPACT_MS } from '../lib/slam';
 import { placementRun } from '../lib/tableMotion';
+import { dealKey, dealPlan, faceUpTimes, handUntouched, shouldDeal, type DealPlan } from '../lib/dealFx';
+import { DealAnimation, motionOk } from './DealAnimation';
 import { BUBBLE_MS, PHRASE_IDS, PHRASES, type PhraseId } from '../quickchat';
 import { Board } from './Board';
 import { SponsorCredit, SponsorLogo, SponsorMark, SponsorResultCard, SpectatorSponsorCard } from './Sponsor';
@@ -169,6 +171,10 @@ export function TableView(props: TableViewProps) {
   const { t, lang, setLang } = useI18n();
   const [pending, setPending] = useState<Tile | null>(null);
   const [showResult, setShowResult] = useState(false);
+  /** Barajando y repartiendo: on while the start-of-hand animation runs (decoration over the table). */
+  const [deal, setDeal] = useState<{ key: string; plan: DealPlan; seats: string[] } | null>(null);
+  const dealPrev = useRef<FxSnapshot | null>(null);
+  const endDeal = () => setDeal(null);
   const [bonus, setBonus] = useState<Bonus | null>(null);
   const [chatOpen, setChatOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -235,11 +241,11 @@ export function TableView(props: TableViewProps) {
   /** My last ficha, ready to win the hand: it's slammed (hold to wind up), never played for me. */
   const finisher = myTurn && !dv && myHand.length === 1 && myMoves.some((m) => m.type === 'play');
   useEffect(() => {
-    if (!autoplay || !single || draft || powersOpen || powersReady || callArmed || finisher) return;
+    if (!autoplay || !single || draft || powersOpen || powersReady || callArmed || finisher || deal) return;
     const id = setTimeout(() => play(single), 650);
     return () => clearTimeout(id);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [autoplay, single && JSON.stringify(single), view.line.length, view.handNo, draft, powersOpen, powersReady, callArmed]);
+  }, [autoplay, single && JSON.stringify(single), view.line.length, view.handNo, draft, powersOpen, powersReady, callArmed, !!deal]);
 
   // The hand's summary waits for the last tile to land — and for a capicúa pop-up to finish.
   const resultDelay = view.handResult?.capicua ? RESULT_AFTER_BONUS_MS : view.handResult?.kind === 'domino' ? RESULT_AFTER_SLAM_MS : RESULT_MS;
@@ -265,6 +271,30 @@ export function TableView(props: TableViewProps) {
   /** Same for a power I just confirmed. */
   const myPowerAt = useRef(0);
   const fxKey = `${view.handNo}:${view.events.length}:${view.handResult ? 1 : 0}:${view.winner}`;
+  // A new hand this screen sees begin gets the shuffle and deal; a move on the table ends it at once.
+  // Before paint, so my new fichas never flash face up ahead of the animation.
+  useLayoutEffect(() => {
+    const prev = dealPrev.current;
+    dealPrev.current = snapshotOf(view);
+    if (!handUntouched(view)) {
+      if (deal) endDeal();
+      return;
+    }
+    const key = dealKey(view, names, myHand);
+    let seen = false;
+    try {
+      seen = sessionStorage.getItem('capicua.dealt') === key;
+      sessionStorage.setItem('capicua.dealt', key);
+    } catch { /* storage unavailable: a reload may deal once more */ }
+    if (!shouldDeal(prev, view, seen) || !motionOk() || document.visibilityState === 'hidden') return;
+    // Dealt clockwise from my left, me last (1 vs 1: the rival, then me).
+    const order = mode === '1v1' ? [rel(1), mySeat] : [rel(3), rel(2), rel(1), mySeat];
+    const plan = dealPlan(order.map((seat) => view.handCounts[seat] ?? 0), view.boneyardCount);
+    setDeal({ key, plan, seats: mode === '1v1' ? ['.seat-top', 'me'] : ['.seat-left', '.seat-top', '.seat-right', 'me'] });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [fxKey]);
+  /** When each of my fichas turns face up during the deal. */
+  const dealAt = useMemo(() => (deal ? faceUpTimes(deal.plan, deal.seats.indexOf('me')) : null), [deal]);
   useEffect(() => {
     const fx = tableFx(fxPrev.current, view, mySeat);
     fxPrev.current = snapshotOf(view);
@@ -466,7 +496,7 @@ export function TableView(props: TableViewProps) {
   };
 
   return (
-    <div className={`table-screen table-redesign mode-${mode} ${arcade ? 'ruleset-arcade' : ''} ${props.presentation === 'classic' ? '' : 'table-focus'} ${broadcast ? 'table-broadcast' : ''} ${props.spectatorChat ? 'has-spectator-chat' : ''} ${!watching && (props.sponsor || props.spectatorChat) ? 'has-player-stack' : ''} ${watching && props.spectatorChat ? 'spectator-layout' : ''} ${look.className}`} style={look.style} onKeyDown={(e) => {
+    <div className={`table-screen table-redesign mode-${mode} ${arcade ? 'ruleset-arcade' : ''} ${props.presentation === 'classic' ? '' : 'table-focus'} ${broadcast ? 'table-broadcast' : ''} ${props.spectatorChat ? 'has-spectator-chat' : ''} ${!watching && (props.sponsor || props.spectatorChat) ? 'has-player-stack' : ''} ${watching && props.spectatorChat ? 'spectator-layout' : ''} ${deal ? 'table-dealing' : ''} ${look.className}`} style={look.style} onKeyDown={(e) => {
       if (e.key === 'Escape') { setPending(null); setChatOpen(false); setDraft(null); setPowersOpen(false); }
     }}>
       <header className="table-header">
@@ -627,7 +657,7 @@ export function TableView(props: TableViewProps) {
         <div ref={handRef} hidden={!!watching} className={`hand ${hand.rows > 1 ? 'multi' : ''}`}
           style={{ '--per-row': hand.perRow, '--tile-w': `${hand.tile}px` } as CSSProperties}>
           <div className="hand-rows">
-            {myHand.map((tile) => {
+            {myHand.map((tile, tileIndex) => {
               const playable = dv ? dv.tiles.some((x) => sameTile(x, tile)) : myMoves.some((m) => m.type === 'play' && sameTile(m.tile, tile));
               const selected = dv ? dv.selected !== null && sameTile(dv.selected, tile) : pending !== null && sameTile(pending, tile);
               if (finisher) return <SlamTile key={`slam-${moveKey}`} tile={tile} label={t.slamLabel} onSlam={slamLast} />;
@@ -635,6 +665,7 @@ export function TableView(props: TableViewProps) {
                 <button
                   key={`${tile[0]}-${tile[1]}`}
                   className={`hand-tile ${myTurn ? (playable ? 'playable' : 'dim') : ''} ${selected ? 'selected' : ''}`}
+                  style={dealAt ? ({ '--deal-at': `${dealAt[tileIndex] ?? dealAt[dealAt.length - 1] ?? 0}ms` } as CSSProperties) : undefined}
                   onClick={() => onTileTap(tile)}
                   disabled={!playable}
                   aria-label={`${tile[0]}–${tile[1]}`}
@@ -732,6 +763,7 @@ export function TableView(props: TableViewProps) {
           </div>
         </div>
       )}
+      {deal && <DealAnimation key={deal.key} plan={deal.plan} seats={deal.seats} onDone={endDeal} />}
     </div>
   );
 }

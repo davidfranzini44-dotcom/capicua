@@ -955,3 +955,36 @@ button.spectator-sponsor-mini { cursor: pointer; }
   .table-share { width: 36px; min-height: 36px; padding: 0; justify-content: center; }
   .table-share span { display: none; }
 }
+
+/* ---------- Barajando y repartiendo: the start of a hand ---------- */
+/* A layer over the whole table (under any sheet that opens). It only draws: a tap anywhere on it ends the animation. */
+.deal-layer { position: fixed; inset: 0; z-index: 9; overflow: hidden; touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
+.deal-tile {
+  position: absolute; left: 0; top: 0; width: 22px; height: 44px; margin: -22px 0 0 -11px; border-radius: 5px;
+  background: linear-gradient(160deg, #fffdf4, #ece2c8); box-shadow: inset 0 0 0 1px #b9a67c, 0 2px 3px rgba(0,0,0,.4);
+  transform: translate(var(--x3), var(--y3)) rotate(var(--r3)); will-change: transform, opacity;
+  animation: deal-shuffle var(--sh) cubic-bezier(.45,.05,.55,.95) both, deal-go var(--fly) cubic-bezier(.3,.7,.3,1) var(--at) forwards;
+}
+.deal-tile::after { content: ''; position: absolute; left: 4px; right: 4px; top: 50%; height: 2px; margin-top: -1px; border-radius: 1px; background: rgba(120,96,52,.4); }
+@keyframes deal-shuffle {
+  0% { transform: translate(var(--x0), var(--y0)) rotate(var(--r0)) scale(.7); opacity: 0; }
+  14% { opacity: 1; }
+  40% { transform: translate(var(--x1), var(--y1)) rotate(var(--r1)); }
+  72% { transform: translate(var(--x2), var(--y2)) rotate(var(--r2)); }
+  100% { transform: translate(var(--x3), var(--y3)) rotate(var(--r3)); opacity: 1; }
+}
+@keyframes deal-go {
+  0% { transform: translate(var(--x3), var(--y3)) rotate(var(--r3)); opacity: 1; }
+  82% { opacity: 1; }
+  100% { transform: translate(var(--tx), var(--ty)) rotate(var(--tr)) scale(var(--ts)); opacity: 0; }
+}
+/* My real fichas wait face down in the layer above and turn up as each one lands. */
+/* (the longer selector outranks the «playable» pop, which would show that ficha early) */
+.table-dealing .hand-tile, .table-redesign.table-dealing .hand-tile.playable:not(.selected) { animation: deal-land .01s linear both; animation-delay: var(--deal-at, 0ms); }
+.table-dealing .hand-tile > * { animation: deal-face-up .16s ease-out both; animation-delay: var(--deal-at, 0ms); }
+@keyframes deal-land { from { opacity: 0; } to { opacity: 1; } }
+@keyframes deal-face-up { from { transform: perspective(300px) rotateY(88deg); } to { transform: none; } }
+@media (prefers-reduced-motion: reduce) {
+  .deal-layer { display: none; }
+  .table-dealing .hand-tile, .table-dealing .hand-tile > * { animation: none; }
+}

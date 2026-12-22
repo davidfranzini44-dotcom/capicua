@@ -7,6 +7,8 @@ import { chooseArcadeMove, chooseMove } from '../../supabase/functions/_shared/b
 import { publicRules, publicState, TIMING } from '../../supabase/functions/_shared/table.ts';
 import { useI18n } from '../i18n';
 import { COOLDOWN_MS, playPhrase, type PhraseId } from '../quickchat';
+import { dealPlan, handUntouched } from '../lib/dealFx';
+import { motionOk } from './DealAnimation';
 import { TableView, type ChatBubbles } from './TableView';
 
 const ME: Seat = 0;
@@ -44,7 +46,9 @@ export function PracticeTable({ mode, ruleset = 'traditional', onExit }: { mode:
       return () => clearTimeout(id);
     }
     const forced = forcedMove(game, game.turn);
-    const id = setTimeout(() => setGame((g) => applyMove(g, (g.arcade ? chooseArcadeMove : chooseMove)(g, g.turn))), forced?.type === 'draw' ? TIMING.drawMs : TIMING.botMs);
+    // A bot that opens the hand lets the shuffle and deal finish first (when the device shows it).
+    const dealing = handUntouched(game) && motionOk() ? dealPlan(game.hands.map((h) => h.length), game.boneyard.length).total + 250 : 0;
+    const id = setTimeout(() => setGame((g) => applyMove(g, (g.arcade ? chooseArcadeMove : chooseMove)(g, g.turn))), Math.max(dealing, forced?.type === 'draw' ? TIMING.drawMs : TIMING.botMs));
     return () => clearTimeout(id);
   }, [game]);
 

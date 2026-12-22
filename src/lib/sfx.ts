@@ -226,6 +226,80 @@ export function scheduleSfx(name: Sfx, c: BaseAudioContext, destination: AudioNo
 
 export const sfxOn = () => enabled;
 
+// ---------- sounds that are always synthesised (no recorded clip) ----------
+
+export type SynthSfx = 'shuffle' | 'deal';
+export interface SynthOpts {
+  /** shuffle: how long the rattle lasts (s). */
+  dur?: number;
+  /** deal: how many fichas are set down, and the gap between two (s). */
+  count?: number;
+  step?: number;
+}
+const SYNTHS: Record<SynthSfx, (c: BaseAudioContext, t: number, o: SynthOpts) => void> = {
+  // Barajando: fichas knocking against each other under two hands. A run of small clicks, thicker in the
+  // middle, over the soft slide of the fichas on the table.
+  shuffle: (c, t, o) => {
+    const dur = o.dur ?? 0.72;
+    const n = Math.round(dur * 36);
+    for (let i = 0; i < n; i++) {
+      const at = t + (i / n) * dur + Math.random() * 0.016;
+      const swell = 0.35 + 0.65 * Math.sin(Math.PI * (i / n)); // quiet, louder, quiet
+      hiss(c, { t0: at, dur: 0.02 + Math.random() * 0.02, peak: 0.09 + 0.5 * swell, filter: 'bandpass', freq: 1700 + Math.random() * 2300, q: 1.6 });
+      if (i % 4 === 0) tone(c, { t0: at, freq: 170 + Math.random() * 90, to: 110, dur: 0.035, peak: 0.2 * swell, attack: 0.002 });
+    }
+    hiss(c, { t0: t, dur, peak: 0.11, filter: 'bandpass', freq: 900, to: 1500, q: 0.6 });
+  },
+  // Repartiendo: one soft tick for each ficha set down in front of a player.
+  deal: (c, t, o) => {
+    const n = o.count ?? 28;
+    const step = o.step ?? 0.03;
+    for (let i = 0; i < n; i++) {
+      const at = t + i * step;
+      const j = jitter();
+      hiss(c, { t0: at, dur: 0.02, peak: 0.4, filter: 'bandpass', freq: 3000 * j, q: 1.8 });
+      tone(c, { t0: at, freq: 260 * j, to: 170 * j, dur: 0.03, peak: 0.13, attack: 0.002 });
+    }
+  },
+};
+/** Build a synthesised sound into any audio graph at time `t` (also used to check the sounds offline). */
+export function scheduleSynth(name: SynthSfx, c: BaseAudioContext, destination: AudioNode, t: number, opts: SynthOpts = {}) {
+  out = destination;
+  SYNTHS[name](c, t, opts);
+}
+const quiet = () => {};
+/**
+ * Play a synthesised sound now (or after `delay` ms). Same rules as playSfx: silent when «Sonidos» is off,
+ * the page is hidden or the browser can't. Returns a function that cuts it short (a skipped animation).
+ */
+export function playSynth(name: SynthSfx, delay = 0, volume = 1, opts: SynthOpts = {}): () => void {
+  if (import.meta.env.DEV) ((window as unknown as { __sfxLog?: string[] }).__sfxLog ??= []).push(name);
+  if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return quiet;
+  const c = audio();
+  if (!c || !master) return quiet;
+  try {
+    const g = c.createGain();
+    g.gain.value = Math.max(0, volume);
+    g.connect(master);
+    scheduleSynth(name, c, g, c.currentTime + 0.01 + delay / 1000, opts);
+    return () => {
+      try {
+        g.gain.cancelScheduledValues(c.currentTime);
+        g.gain.setTargetAtTime(0, c.currentTime, 0.015);
+      } catch { /* already gone */ }
+    };
+  } catch { return quiet; } // an old browser missing a Web Audio feature: stay quiet
+}
+/** The shuffle rattle, then a tick for every ficha dealt. Returns a function that stops both. */
+export function playDealSfx(plan: { shuffleMs: number; stepMs: number; tiles: { to: number }[] }): () => void {
+  const dealt = plan.tiles.filter((x) => x.to >= 0).length;
+  const stops = [
+    playSynth('shuffle', 0, 1, { dur: plan.shuffleMs / 1000 - 0.04 }),
+    playSynth('deal', plan.shuffleMs, 1, { count: dealt, step: plan.stepMs / 1000 }),
+  ];
+  return () => stops.forEach((stop) => stop());
+}
+
 /** The "Sonidos" switch: on unless the player turned it off on this device. */
 export function useSfxPref(): [boolean, (v: boolean) => void] {
   const [on, setOn] = useState(enabled);

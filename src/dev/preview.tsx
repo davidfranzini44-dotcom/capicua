@@ -27,7 +27,8 @@ import type { EntryRow, MatchRow, PairRow, PublicTournament, TournamentHistoryRo
 import type { GameState, Mode } from '../../supabase/functions/_shared/domino.ts';
 import { BoardDesignPreview } from './BoardDesignPreview';
 import { ArcadePreview } from './arcadePreview';
-import { playSfx, preloadSfx } from '../lib/sfx';
+import { playDealSfx, playSfx, playSynth, preloadSfx, scheduleSynth, type SynthOpts, type SynthSfx } from '../lib/sfx';
+import { dealPlan } from '../lib/dealFx';
 import type { Sfx } from '../lib/tableFx';
 import { LookContext, type LookState } from '../lib/look';
 import { SocialContext, type Friend, type Invite, type Social } from '../lib/social';
@@ -281,6 +282,78 @@ const soundLabels: { id: Sfx; label: string; detail: string }[] = [
   { id: 'lose', label: 'Derrota', detail: 'Final discreto' },
 ];
 
+/** Sounds that are always synthesised (no recorded clip): the start-of-hand shuffle and deal. */
+const synthLabels: { id: SynthSfx; label: string; detail: string; opts?: SynthOpts; seconds: number }[] = [
+  { id: 'shuffle', label: 'Barajando', detail: 'Las fichas chocando sobre la mesa', seconds: 1 },
+  { id: 'deal', label: 'Repartiendo', detail: 'Un toque suave por cada ficha', opts: { count: 28, step: 0.03 }, seconds: 1.2 },
+];
+/**
+ * Renders every synthesised sound offline and measures it: it must not be silent, must not clip (peak under 1)
+ * and must end. Run from the console / automation on any preview page: await __synthCheck().
+ */
+(window as unknown as { __synthCheck: () => Promise<unknown> }).__synthCheck = async () => {
+  const Offline = window.OfflineAudioContext ?? (window as unknown as { webkitOfflineAudioContext: typeof OfflineAudioContext }).webkitOfflineAudioContext;
+  const rate = 44100;
+  const report: Record<string, { peak: number; rms: number; soundEndsAt: number; rendered: number; ok: boolean }> = {};
+  for (const { id, opts, seconds } of synthLabels) {
+    const c = new Offline(1, Math.ceil(rate * (seconds + 1)), rate);
+    const master = c.createGain();
+    master.gain.value = 0.55; // the same master level the game uses
+    master.connect(c.destination);
+    scheduleSynth(id, c, master, 0.01, opts);
+    const d = (await c.startRendering()).getChannelData(0);
+    let peak = 0, sum = 0, last = 0;
+    for (let i = 0; i < d.length; i++) {
+      const v = Math.abs(d[i]);
+      if (v > peak) peak = v;
+      sum += v * v;
+      if (v > 0.003) last = i;
+    }
+    const r = { peak: +peak.toFixed(3), rms: +Math.sqrt(sum / d.length).toFixed(4), soundEndsAt: +(last / rate).toFixed(2), rendered: +(d.length / rate).toFixed(2), ok: false };
+    r.ok = r.peak > 0.02 && r.peak < 1 && r.rms > 0.001 && r.soundEndsAt < seconds + 0.6;
+    report[id] = r;
+  }
+  return report;
+};
+
+/**
+ * deal | deal-1v1 | deal-ffa | deal-mirando: the shuffle and deal at the start of a hand. It plays when the page
+ * opens and again on every tap of «Repartir» (a new hand each time); add &loop=1 to keep it going by itself.
+ * &mueve=1: a rival plays 0.9 s into every deal (it must end at once and show the move).
+ * &fija=1: always the same hand, to check that showing a deal again (a reload) does not replay it.
+ */
+function DealPreview({ mode, watching }: { mode: '2v2' | '1v1' | 'ffa'; watching: boolean }) {
+  const noop = () => {};
+  const [hand, setHand] = useState(1);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const query = new URLSearchParams(location.search);
+  const fixed = query.get('fija') === '1';
+  const game = useMemo(() => newGame(fixed ? () => 0.37 : Math.random, publicRules(mode)), [hand, mode]);
+  const loop = query.get('loop') === '1';
+  const moves = query.get('mueve') === '1';
+  const [moved, setMoved] = useState(0);
+  useEffect(() => {
+    if (!moves) return;
+    const id = setTimeout(() => setMoved(hand), 900);
+    return () => clearTimeout(id);
+  }, [moves, hand]);
+  const shown = moves && moved === hand ? applyMove(game, chooseMove(game, game.turn)) : game;
+  useEffect(() => {
+    if (!loop) return;
+    const id = setInterval(() => setHand((h) => h + 1), 3600);
+    return () => clearInterval(id);
+  }, [loop]);
+  return <>
+    <TableView view={{ ...publicState(shown), handNo: hand }} myHand={shown.hands[0]} mySeat={0} names={['Wilfri', 'Yokasta', 'Robert', 'Kirsy']}
+      levels={[4, 13, 6, 5]} onPlay={noop} onNextHand={noop} onExit={noop} chat={{}} onChat={noop} endActions={null} pot={3000}
+      turnDeadline={Date.now() + 15_000} watching={watching ? { name: 'Wilfri', onLeave: noop } : undefined} />
+    <button type="button" className="deal-again" onClick={() => setHand((h) => h + 1)}
+      style={{ position: 'fixed', left: 6, top: '46%', zIndex: 60, padding: '6px 10px', borderRadius: 99, border: 0, background: '#1d2a27', color: '#fff', font: '700 12px system-ui', opacity: 0.85 }}>
+      ↻ Repartir
+    </button>
+  </>;
+}
+
 function Soundboard() {
   useEffect(() => { preloadSfx(); }, []);
   return <main style={{ minHeight: '100dvh', padding: '32px 20px', color: '#fff5df', background: 'radial-gradient(circle at 50% 0%, #246154, #122d2b 65%, #0c201e)' }}>
@@ -294,6 +367,17 @@ function Soundboard() {
           <span><strong style={{ display: 'block', fontSize: 19 }}>{label}</strong><small style={{ display: 'block', opacity: 0.7, marginTop: 4 }}>{detail}</small></span>
           <span aria-hidden="true" style={{ fontSize: 24 }}>▶</span>
         </button>)}
+      </div>
+      <h2 style={{ fontSize: 22, margin: '28px 0 12px' }}>Al empezar cada mano</h2>
+      <div style={{ display: 'grid', gap: 10 }}>
+        {[{ id: 'full', label: 'Barajar y repartir', detail: 'Los dos seguidos, como en la mesa', run: () => { playDealSfx(dealPlan([7, 7, 7, 7])); } },
+          ...synthLabels.map((x) => ({ id: x.id as string, label: x.label, detail: x.detail, run: () => { playSynth(x.id, 0, 1, x.opts); } }))].map(({ id, label, detail, run }) => (
+          <button key={id} type="button" className="synth-sound" onClick={run}
+            style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 16, padding: '17px 20px', border: '1px solid #ffffff32', borderRadius: 16, background: '#ffffff12', color: 'inherit', textAlign: 'left', cursor: 'pointer' }}>
+            <span><strong style={{ display: 'block', fontSize: 19 }}>{label}</strong><small style={{ display: 'block', opacity: 0.7, marginTop: 4 }}>{detail}</small></span>
+            <span aria-hidden="true" style={{ fontSize: 24 }}>▶</span>
+          </button>
+        ))}
       </div>
       <a href="/preview.html?s=fx" style={{ display: 'inline-block', marginTop: 25, color: '#efc77d' }}>Verlos durante una partida →</a>
     </div>
@@ -373,6 +457,7 @@ function Screen({ s }: { s: string }) {
       onOpenDaily={noop} onOpenChests={noop} onChestChanged={noop} /></SocialContext.Provider>;
   }
   if (s === 'fx-sounds') return <Soundboard />;
+  if (s.startsWith('deal')) return <DealPreview mode={s.includes('1v1') ? '1v1' : s.includes('ffa') ? 'ffa' : '2v2'} watching={s.includes('mirando')} />;
   if (s === 'board-motion') return <BoardDesignPreview auto />;
   if (s === 'board-design') return <BoardDesignPreview />;
   if (s === 'board-focus') return <BoardDesignPreview focus />;
