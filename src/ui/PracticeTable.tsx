@@ -4,10 +4,9 @@ import {
   type GameState, type Mode, type Ruleset, type Seat,
 } from '../../supabase/functions/_shared/domino.ts';
 import { chooseArcadeMove, chooseMove } from '../../supabase/functions/_shared/bot.ts';
-import { publicRules, publicState, TIMING } from '../../supabase/functions/_shared/table.ts';
+import { freshDeal, publicRules, publicState, TIMING } from '../../supabase/functions/_shared/table.ts';
 import { useI18n } from '../i18n';
 import { COOLDOWN_MS, playPhrase, type PhraseId } from '../quickchat';
-import { dealPlan, handUntouched } from '../lib/dealFx';
 import { motionOk } from './DealAnimation';
 import { TableView, type ChatBubbles } from './TableView';
 
@@ -46,9 +45,10 @@ export function PracticeTable({ mode, ruleset = 'traditional', onExit }: { mode:
       return () => clearTimeout(id);
     }
     const forced = forcedMove(game, game.turn);
-    // A bot that opens the hand lets the shuffle and deal finish first (when the device shows it).
-    const dealing = handUntouched(game) && motionOk() ? dealPlan(game.hands.map((h) => h.length), game.boneyard.length).total + 250 : 0;
-    const id = setTimeout(() => setGame((g) => applyMove(g, (g.arcade ? chooseArcadeMove : chooseMove)(g, g.turn))), Math.max(dealing, forced?.type === 'draw' ? TIMING.drawMs : TIMING.botMs));
+    // A bot that opens the hand lets the shuffle and deal finish first, the same wait the server uses
+    // (skipped here when this device shows no animation).
+    const botMs = freshDeal(game) && motionOk() ? TIMING.dealMs : TIMING.botMs;
+    const id = setTimeout(() => setGame((g) => applyMove(g, (g.arcade ? chooseArcadeMove : chooseMove)(g, g.turn))), forced?.type === 'draw' ? TIMING.drawMs : botMs);
     return () => clearTimeout(id);
   }, [game]);
 

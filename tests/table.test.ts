@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { applyMove, CLASSIC_DR, newGame, type Mode, type Seat } from '../supabase/functions/_shared/domino.ts';
+import { applyMove, canPlay, CLASSIC_DR, newGame, type Mode, type Seat } from '../supabase/functions/_shared/domino.ts';
 import { chooseMove } from '../supabase/functions/_shared/bot.ts';
 import {
   autoAction, autoDelay, botsAllowed, chestReward, CHESTS, customBotsAllowed, customMinHumans, effectiveStake, hasHumanOpponents, packFor, rollChest, rushCost, salaFor, gameXp, levelFromXp, levelTitle, minHumans, needsReadyCheck, payouts, publicState, roomCode,
@@ -24,8 +24,16 @@ describe('visibility & timing', () => {
   it('bots move after the bot delay; humans get a strike after the turn timer', () => {
     const g = newGame();
     const seatsBot = ([0, 1, 2, 3] as Seat[]).map((s) => (s === g.turn ? bot(s) : human(s, `u${s}`)));
-    expect(autoAction(g, seatsBot, TURN, 0, TIMING.botMs - 1)).toBeNull();
-    expect(autoAction(g, seatsBot, TURN, 0, TIMING.botMs)).toMatchObject({ kind: 'move', strike: false, move: { tile: [6, 6] } });
+    // This bot opens a freshly dealt hand, so it waits for the deal to be shown (TIMING.dealMs, see dealWait.test.ts)…
+    expect(autoAction(g, seatsBot, TURN, 0, TIMING.dealMs - 1)).toBeNull();
+    expect(autoAction(g, seatsBot, TURN, 0, TIMING.dealMs)).toMatchObject({ kind: 'move', strike: false, move: { tile: [6, 6] } });
+    // …and a bot answering a ficha already on the table moves after the bot delay, as always.
+    const later = applyMove(g, chooseMove(g, g.turn));
+    const allBots = ([0, 1, 2, 3] as Seat[]).map(bot);
+    if (canPlay(later, later.turn)) {
+      expect(autoAction(later, allBots, TURN, 0, TIMING.botMs - 1)).toBeNull();
+      expect(autoAction(later, allBots, TURN, 0, TIMING.botMs)).toMatchObject({ kind: 'move', strike: false });
+    }
 
     const humans = ([0, 1, 2, 3] as Seat[]).map((s) => human(s, `u${s}`));
     expect(autoAction(g, humans, TURN, 0, 10_000)).toBeNull();

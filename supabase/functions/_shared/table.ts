@@ -35,12 +35,19 @@ export function publicState(s: GameState): PublicState {
 
 export const TIMING = {
   botMs: 900,
+  /** A bot that opens a freshly dealt hand waits this long instead of botMs: the table shows the fichas being shuffled and dealt first. */
+  dealMs: 2300,
   drawMs: 550,
   autoPassMs: 1300,
   awayMs: 900,
   /** Between hands: the next one deals when everyone taps "Listo", or after this long. */
   nextHandMs: 25_000,
 };
+
+/** A hand that was just dealt and nobody has touched: the game still on, nothing on the table, and nothing done yet but the deal itself. */
+export function freshDeal(s: Pick<GameState, 'winner' | 'handResult' | 'line' | 'events'>): boolean {
+  return s.winner === null && s.handResult === null && s.line.length === 0 && s.events.every((e) => e.kind === 'redeal' || e.kind === 'earn');
+}
 
 /** A human who hasn't moved after this long gets a move played for them (a "strike"). */
 export const TURN_SECONDS = { public: 15, customDefault: 25, /** Arcade: time to choose a power too. */ arcade: 25 };
@@ -62,7 +69,8 @@ export function autoDelay(s: GameState, seats: SeatInfo[], turnMs: number): numb
   // Arcade: stuck but a power could still help — a person gets the whole turn to decide.
   if (forced && canRescue(s, s.turn)) return seat.isBot ? TIMING.botMs : seat.away ? TIMING.awayMs : turnMs;
   if (forced) return forced.type === 'draw' ? TIMING.drawMs : TIMING.autoPassMs;
-  return seat.isBot ? TIMING.botMs : seat.away ? TIMING.awayMs : turnMs;
+  // A bot that opens the hand lets the deal be seen; from its second move on, and for people, nothing changes.
+  return seat.isBot ? (freshDeal(s) ? TIMING.dealMs : TIMING.botMs) : seat.away ? TIMING.awayMs : turnMs;
 }
 
 export type AutoAction =

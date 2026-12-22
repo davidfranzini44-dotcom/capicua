@@ -2,16 +2,15 @@
 // Pure, like tableFx: it compares the last state the screen showed with the new one, so a reload,
 // a reconnect or an older state arriving late never deals again.
 
-import type { GameEvent, Tile } from '../../supabase/functions/_shared/domino.ts';
-import type { PublicState } from '../../supabase/functions/_shared/table.ts';
+import type { Tile } from '../../supabase/functions/_shared/domino.ts';
+import { freshDeal, type PublicState } from '../../supabase/functions/_shared/table.ts';
 import type { FxSnapshot } from './tableFx';
 
-const touches = (e: GameEvent) => e.kind === 'play' || e.kind === 'pass' || e.kind === 'draw' || e.kind === 'power';
-
-/** A hand that was dealt and nobody has touched: nothing on the table, the game still on. */
-export function handUntouched(view: Pick<PublicState, 'winner' | 'handResult' | 'line' | 'events'>): boolean {
-  return view.winner === null && view.handResult === null && view.line.length === 0 && !view.events.some(touches);
-}
+/**
+ * A hand that was dealt and nobody has touched: nothing on the table, the game still on.
+ * The same rule the server uses to make a bot that opens the hand wait for the deal (TIMING.dealMs).
+ */
+export const handUntouched: (view: Pick<PublicState, 'winner' | 'handResult' | 'line' | 'events'>) => boolean = freshDeal;
 
 /**
  * Should the shuffle and deal play for this state?
