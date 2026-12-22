@@ -950,7 +950,7 @@ function BonusPop({ title, points, who, ours, onDone }: {
   return (
     <div className="bonus-pop" role="status" aria-live="polite">
       <div className={`bonus-card ${ours ? 'ours' : 'theirs'}`} style={{ animationDuration: `${BONUS_MS}ms` }}>
-        <b className="bonus-title">{title}</b>
+        <b className={`bonus-title ${title.length > 11 ? 'long' : ''}`}>{title}</b>
         <span className="bonus-who">{points > 0 && <strong>+{points}</strong>}{who}</span>
       </div>
     </div>
