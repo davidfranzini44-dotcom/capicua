@@ -24,7 +24,10 @@ import { LookPicker } from './LookPicker';
 import { arrowPath, OWNER_ARROW, ownerRole, type OwnerRole } from './owners';
 import { HandTile, TileBack } from './Tile';
 import { ListIcon, XIcon, ChatCircleDotsIcon, MicrophoneSlashIcon, ShareNetworkIcon } from '@phosphor-icons/react';
+import { PATIO } from '../lib/skin';
+import { Chair, type ChairColor } from './patio';
 import './table.css';
+import './patio-table.css';
 
 /** Latest sound-button phrase per seat; the view hides it after it goes stale. */
 export type ChatBubbles = Partial<Record<Seat, { id: PhraseId; at: number }>>;
@@ -153,6 +156,9 @@ const RESULT_AFTER_SLAM_MS = 2000;
 
 /** Opponent colors in free-for-all (by position around the table). */
 const FFA_COLORS = ['var(--us)', 'var(--them)', '#6fb7ff', '#c79bff'];
+/** El patio: the same four places in the colours of the chairs (blue for my side, red for theirs). */
+const PATIO_COLORS = ['var(--p-us)', 'var(--p-them)', 'var(--p-c3)', 'var(--p-c4)'];
+const PATIO_CHAIRS: ChairColor[] = ['blue', 'red', 'grn', 'amb'];
 
 export function TableView(props: TableViewProps) {
   const {
@@ -409,7 +415,9 @@ export function TableView(props: TableViewProps) {
   /** Marker spot for a seat when "who played each tile" is on. */
   const ownerOf = showOwners ? (s: Seat) => ownerRole(mode, mySeat, s) : null;
 
-  const colorOf = (s: Seat) => (mode === 'ffa' ? FFA_COLORS[(s - mySeat + n) % n] : sideOf(mode, s) === mySide ? 'var(--us)' : 'var(--them)');
+  /** 0 = me and my side, 1 = the other side; free-for-all goes around the table. */
+  const placeOf = (s: Seat) => (mode === 'ffa' ? (s - mySeat + n) % n : sideOf(mode, s) === mySide ? 0 : 1);
+  const colorOf = (s: Seat) => (PATIO ? PATIO_COLORS : FFA_COLORS)[placeOf(s)];
 
   const seatProps = (s: Seat) => ({
     name: name(s),
@@ -482,7 +490,16 @@ export function TableView(props: TableViewProps) {
           unread={props.spectatorChat ? 0 : props.watchersUnread} />
       </header>
 
-      <div className="table-rail"><div className="felt">
+      <div className="table-rail">
+        {/* El patio: each rival's chair shows behind the table's edge, in their side's colour. */}
+        {PATIO && (
+          <div className="p-table-chairs" aria-hidden>
+            {mode !== '1v1' && <Chair className="left" color={PATIO_CHAIRS[placeOf(rel(3))]} />}
+            <Chair className="top" color={PATIO_CHAIRS[placeOf(mode === '1v1' ? rel(1) : rel(2))]} />
+            {mode !== '1v1' && <Chair className="right" color={PATIO_CHAIRS[placeOf(rel(1))]} />}
+          </div>
+        )}
+        <div className="felt">
         {mode === '1v1' ? (
           <SeatBadge {...seatProps(rel(1))} pos="top" />
         ) : (
@@ -632,7 +649,7 @@ export function TableView(props: TableViewProps) {
             onLock={(lock) => setDraft({ ...(draft as Extract<Draft, { power: 'candado' }>), lock })}
             onConfirm={confirmDraft} onCancel={() => setDraft(null)} />
         ) : (
-        <div className={`table-instruction ${notice || arcadeNotice || callArmed ? 'notice' : ''}`} role="status" aria-live="polite">
+        <div className={`table-instruction ${notice || arcadeNotice || callArmed ? 'notice' : ''} ${myTurn ? 'my-turn' : ''}`} role="status" aria-live="polite">
           {notice || arcadeNotice || (callArmed ? <Say long={t.arcade.callPass.armed} short={t.arcade.callPass.armedShort} /> : (
             // One inline run, so the 🔒 stays on the text's line instead of wrapping as its own item.
             <span>
