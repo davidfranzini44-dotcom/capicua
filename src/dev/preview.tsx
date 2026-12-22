@@ -23,7 +23,7 @@ import { InstallSheet } from '../ui/MainScreen';
 import type { InstallKind } from '../lib/install';
 import { EventMedals, OpenTournamentsList, TournamentForm, TournamentInvite, TournamentView } from '../ui/Tournament';
 import type { EntryRow, MatchRow, PairRow, PublicTournament, TournamentHistoryRow, TournamentRow } from '../lib/useTournament';
-import type { GameState } from '../../supabase/functions/_shared/domino.ts';
+import type { GameState, Mode } from '../../supabase/functions/_shared/domino.ts';
 import { BoardDesignPreview } from './BoardDesignPreview';
 import { ArcadePreview } from './arcadePreview';
 import { playSfx, preloadSfx } from '../lib/sfx';
@@ -1121,6 +1121,30 @@ function Screen({ s }: { s: string }) {
     return (
       <TableView view={{ ...publicState(g), turn: 1 }} myHand={g.hands[0]} mySeat={0} names={['', 'Yokasta', 'Robert', 'Kirsy']}
         onPlay={noop} onNextHand={noop} onExit={noop} chat={{}} onChat={noop} endActions={null} notice="No es tu turno." />
+    );
+  }
+  if (s.startsWith('mesa')) {
+    // El patio's «Tu mesa» with friends on (free chairs invite): mesa | mesa-llena (guest at a full table, voice on)
+    // | mesa-1v1 | mesa-ffa | mesa-apuesta (people only) | mesa-largo (12-letter names).
+    const long = s.includes('largo');
+    const names = long ? ['Maximiliano9', 'Hermenegildo', 'Fiordaliza12', 'Altagracia77'] : ['Wilfri', 'Robert', 'Yokasta', 'Kirsy'];
+    const who = (i: number, level: number, over: Partial<SeatRow> = {}) => seat(i, names[i], level, i === 0 ? { user_id: 'me', ...over } : over);
+    const mode: Mode = s.includes('1v1') ? '1v1' : s.includes('ffa') ? 'ffa' : '2v2';
+    const full = s.includes('llena') || long;
+    const stake = s.includes('apuesta') ? 500 : 0;
+    const r = data({
+      room: room({ kind: 'custom', phase: 'lobby', phase_ends_at: null, host: full ? 'u-' + names[1] : 'me', stake, turn_seconds: 25, mode,
+        rules: { mode, target: 100, capicuaBonus: 25, paseCorridoBonus: 25 } }),
+      seats: full ? [who(0, 4), who(1, 6, { ready: true }), who(2, 13, { ready: true }), who(3, 2)]
+        : mode === '1v1' ? [who(0, 4)]
+        : mode === 'ffa' ? [who(0, 4), who(2, 13, { ready: true })]
+        : [who(0, 4), who(1, 6, { ready: true })],
+    });
+    const voice = full ? fakeVoice({ status: 'on', micOn: true, mutedPeers: new Set(['u-' + names[2]]), speaking: new Set(['u-' + names[1]]) }) : null;
+    return (
+      <SocialContext.Provider value={fakeSocial({})}>
+        <Pregame r={r} uid="me" profile={profile} voice={voice} voiceControl={voice ? <VoiceButton voice={voice} me="me" /> : undefined} onLeave={noop} />
+      </SocialContext.Provider>
     );
   }
   if (s === 'custom') {

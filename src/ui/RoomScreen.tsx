@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { seatsOf, sideOf, type Mode, type Move, type Ruleset, type Seat } from '../../supabase/functions/_shared/domino.ts';
 import {
-  botsAllowed, customBotsAllowed, customMinHumans, rivalBonus, SIDE_BET_KINDS, sideBetLimit, sideBetMultiplier, voiceRoomFor, type SideBetKind,
+  botsAllowed, customBotsAllowed, customMinHumans, levelFromXp, rivalBonus, SIDE_BET_KINDS, sideBetLimit, sideBetMultiplier, voiceRoomFor, type SideBetKind,
 } from '../../supabase/functions/_shared/table.ts';
 import { useI18n } from '../i18n';
 import { OUT_OF_APP_MS, useFairPlay, type TableAlert } from '../lib/fairPlay';
@@ -29,6 +29,9 @@ import { useTournamentMatch } from '../lib/useTournament';
 import { TableView } from './TableView';
 import { VoiceButton } from './VoiceButton';
 import { SpectatorChatPreview } from './SpectatorChat';
+import { ArrowLeftIcon, CheckIcon, CopyIcon, ShareNetworkIcon, UsersThreeIcon } from '@phosphor-icons/react';
+import { PATIO } from '../lib/skin';
+import { Chair, PatioGround, Prop, type ChairColor } from './patio';
 
 const SIDE_COLORS = ['var(--us)', '#6fb7ff', 'var(--them)', '#c79bff'];
 /** Games whose "fair play" reminder this device already showed. */
@@ -261,16 +264,46 @@ export function Pregame({ r, uid, profile, voice, voiceControl, onLeave }: {
     for (let i = 0; i < 20 && teamsKey(next) === teamsKey(now); i++) next = shuffled(now);
     saveLayout(next);
   };
+  const leave = () => { if (room.phase === 'lobby' || confirm(t.exitConfirm)) onLeave(); };
+  const copyLink = async () => {
+    try { await navigator.clipboard.writeText(inviteUrl); setCopied(true); setTimeout(() => setCopied(false), 1500); } catch { /* blocked */ }
+  };
+  const Seats = PATIO ? PatioSeats : PlayerList;
+  const customLobby = room.kind === 'custom' && room.phase === 'lobby';
+  /** The private table's main button: the host starts, everyone else marks ready. */
+  const startBar = (
+    <div className="lobby-actions">
+      {voiceControl}
+      {isHost ? (
+        <button className="btn primary wide" disabled={!everyoneReady || !enoughPeople} onClick={() => run(() => api('start', { roomId: room.id }))}>{t.start}</button>
+      ) : (
+        <button className={`btn wide ${me?.ready ? 'ghost' : 'primary'}`} onClick={() => run(() => api('ready', { roomId: room.id, ready: !me?.ready }))}>
+          {me?.ready ? `✓ ${t.readyTag}` : t.notReady}
+        </button>
+      )}
+    </div>
+  );
 
   return (
-    <div className="screen lobby2">
+    <div className={`screen lobby2 ${PATIO ? `p-lobby kind-${room.kind}` : ''}`}>
+      {PATIO && <i className="p-deco" aria-hidden><PatioGround /><Prop kind="plant" className="p-lobby-plant" /></i>}
       <div className="hub-top">
-        <button className="link-btn back" onClick={() => (room.phase === 'lobby' || confirm(t.exitConfirm)) && onLeave()}>← {t.leave}</button>
+        {PATIO
+          ? <button className="icon-btn p-back" aria-label={t.leave} title={t.leave} onClick={leave}><ArrowLeftIcon weight="bold" /></button>
+          : <button className="link-btn back" onClick={leave}>← {t.leave}</button>}
         <ChipBalance profile={profile} />
       </div>
 
-      <header className="lobby-title">
-        <h2>{room.kind === 'tournament' ? `🏆 ${t.tour.matchTitle}` : room.kind === 'custom' ? `${t.tableCode}: ${room.code}` : room.stake === 0 ? `🤝 ${t.friendly}` : `${t.sala} ${room.stake.toLocaleString()}`}</h2>
+      <header className={`lobby-title ${PATIO ? 'p-slate' : ''}`}>
+        {PATIO && room.kind === 'custom' ? (
+          // El patio: the slate says whose table it is and keeps the code where it can be read out loud.
+          <div className="p-lobby-head">
+            <h2>{isHost ? t.patio.yourTable : t.quick.private}</h2>
+            <span className="p-lobby-code"><small>{t.tableCode}</small><b>{room.code}</b></span>
+          </div>
+        ) : (
+          <h2>{room.kind === 'tournament' ? `🏆 ${t.tour.matchTitle}` : room.kind === 'custom' ? `${t.tableCode}: ${room.code}` : room.stake === 0 ? `🤝 ${t.friendly}` : `${t.sala} ${room.stake.toLocaleString()}`}</h2>
+        )}
         <div className="rule-chips">
           {room.rules.ruleset === 'arcade' ? <>
             <span className="arcade-chip">⚡ {t.arcade.name}</span>
@@ -315,12 +348,13 @@ export function Pregame({ r, uid, profile, voice, voiceControl, onLeave }: {
         </div>
       )}
 
-      <PlayerList
+      <Seats
         mode={mode} seats={r.seats} stats={stats} hostId={room.host} uid={uid}
         showReady={room.phase !== 'countdown'} speaking={voice?.speaking} muted={voice?.status === 'on' ? voice.mutedPeers : undefined}
         canSit={room.kind === 'custom' && room.phase === 'lobby'}
         emptyHint={withBots ? t.botsFill : t.waitingPerson}
         onSit={(seat) => run(() => api('take_seat', { roomId: room.id, seat }))}
+        onInvite={social && room.kind === 'custom' && room.phase === 'lobby' ? () => setInviting(true) : undefined}
         onCard={setCard}
         arrange={arranging ? { picked, onPick: pickSeat } : undefined}
       />
@@ -354,24 +388,25 @@ export function Pregame({ r, uid, profile, voice, voiceControl, onLeave }: {
 
       {room.kind === 'custom' && room.phase === 'lobby' && (
         <>
-          <div className="share-row">
-            <a className="btn wa" href={wa} target="_blank" rel="noreferrer">{t.invite}</a>
-            <button className="btn ghost" onClick={async () => {
-              try { await navigator.clipboard.writeText(inviteUrl); setCopied(true); setTimeout(() => setCopied(false), 1500); } catch { /* blocked */ }
-            }}>{copied ? t.copied : t.copyLink}</button>
-          </div>
-          {social && <button className="btn primary wide invite-friends-btn" onClick={() => setInviting(true)}>👥 {t.social.inviteFriends}</button>}
-          <div className="lobby-actions">
-            {voiceControl}
-            {isHost ? (
-              <button className="btn primary wide" disabled={!everyoneReady || !enoughPeople} onClick={() => run(() => api('start', { roomId: room.id }))}>{t.start}</button>
-            ) : (
-              <button className={`btn wide ${me?.ready ? 'ghost' : 'primary'}`} onClick={() => run(() => api('ready', { roomId: room.id, ready: !me?.ready }))}>
-                {me?.ready ? `✓ ${t.readyTag}` : t.notReady}
-              </button>
-            )}
-          </div>
-          <p className={`fine ${withBots ? '' : 'people-only'}`}>{seatNote}</p>
+          {PATIO ? (
+            // El patio: the same three ways to bring people, side by side.
+            <div className="p-trio p-lobby-invite">
+              {social && <button className="btn p-chip" onClick={() => setInviting(true)}><UsersThreeIcon weight="fill" />{t.social.inviteFriends}</button>}
+              <a className="btn p-chip wa" href={wa} target="_blank" rel="noreferrer"><ShareNetworkIcon weight="bold" />{t.invite}</a>
+              <button className="btn p-chip" onClick={copyLink}>{copied ? <CheckIcon weight="bold" /> : <CopyIcon weight="bold" />}{copied ? t.copied : t.copyLink}</button>
+            </div>
+          ) : (
+            <>
+              <div className="share-row">
+                <a className="btn wa" href={wa} target="_blank" rel="noreferrer">{t.invite}</a>
+                <button className="btn ghost" onClick={copyLink}>{copied ? t.copied : t.copyLink}</button>
+              </div>
+              {social && <button className="btn primary wide invite-friends-btn" onClick={() => setInviting(true)}>👥 {t.social.inviteFriends}</button>}
+            </>
+          )}
+          {!PATIO && startBar}
+          {/* El patio already says on the felt that bots take the empty chairs. */}
+          {!(PATIO && seatNote === t.botsFill) && <p className={`fine ${withBots ? '' : 'people-only'}`}>{seatNote}</p>}
         </>
       )}
       {room.kind === 'public' && voice && (
@@ -382,7 +417,13 @@ export function Pregame({ r, uid, profile, voice, voiceControl, onLeave }: {
       {room.kind === 'tournament' ? null
         : room.kind === 'public' && room.stake === 0 ? <p className="fine">{t.friendlyNote}</p>
         : <SideBets r={r} mode={mode} profile={profile} onError={setError} />}
-      {error && <p className="error">{error}</p>}
+      {PATIO && customLobby ? (
+        // El patio: the main button stays at the foot of the screen, with any error right above it.
+        <div className="p-lobby-foot">
+          {error && <p className="error">{error}</p>}
+          {startBar}
+        </div>
+      ) : error && <p className="error">{error}</p>}
       {card && stats[card] && (
         <ProfileCard
           stats={stats[card]}
@@ -423,14 +464,97 @@ const shuffled = <T,>(xs: T[]) => {
   return a;
 };
 
-function PlayerList({ mode, seats, stats, hostId, uid, showReady, speaking, muted, canSit, emptyHint, onSit, onCard, arrange }: {
+type SeatsProps = {
   mode: Mode; seats: SeatRow[]; stats: Record<string, PlayerStats>; hostId: string | null; uid: string;
   showReady: boolean; speaking?: Set<string>; canSit: boolean; emptyHint: string; onSit: (seat: number) => void; onCard: (id: string) => void;
+  /** El patio: a free chair opens the invite list (when the table can invite). */
+  onInvite?: () => void;
   /** People I've muted on voice (tap their card to mute or unmute). */
   muted?: Set<string>;
   /** Host is arranging teams: every chair is tappable, two taps swap them. */
   arrange?: { picked: number | null; onPick: (seat: number) => void };
-}) {
+};
+
+const SEAT_POS = ['bottom', 'right', 'top', 'left'] as const;
+/** Chairs face the table: the backrest points away from it. */
+const SEAT_ROT = { bottom: 180, right: 90, top: 0, left: 270 } as const;
+const FFA_CHAIRS: ChairColor[] = ['blue', 'red', 'grn', 'amb'];
+
+/**
+ * El patio: the table from above. I sit at the bottom, the others where they will sit in the game
+ * (my partner across, in 2 vs 2). Same taps as the list: a person opens their card, a free chair
+ * invites (or seats me, from its little link), and while the host arranges, two taps swap chairs.
+ */
+function PatioSeats({ mode, seats, stats, hostId, uid, showReady, speaking, muted, canSit, emptyHint, onSit, onInvite, onCard, arrange }: SeatsProps) {
+  const { t } = useI18n();
+  const order = seatsOf(mode);
+  const n = order.length;
+  const mySeat = seats.find((s) => s.user_id === uid)?.seat ?? 0;
+  const mySide = sideOf(mode, mySeat as Seat);
+  const anyEmpty = order.some((seat) => !seats.some((x) => x.seat === seat));
+  const posOf = (seat: number) => { const k = (seat - mySeat + n) % n; return n === 2 ? (k === 0 ? 'bottom' : 'top') : SEAT_POS[k]; };
+  /** The free chair across from me carries a second line («Sentarme aquí») above it: leave it room. */
+  const topSits = canSit && !!onInvite && !arrange && order.some((seat) => posOf(seat) === 'top' && !seats.some((x) => x.seat === seat));
+  return (
+    <div className={`p-mesa mode-${mode} ${arrange ? 'arranging' : ''} ${topSits ? 'sits' : ''}`}>
+      <span className="p-mesa-table p-wood"><span className="p-felt">{anyEmpty && !arrange && <small>{emptyHint}</small>}</span></span>
+      {order.map((seat) => {
+        const k = (seat - mySeat + n) % n;
+        const pos = posOf(seat);
+        const color: ChairColor = mode === 'ffa' ? FFA_CHAIRS[k] : sideOf(mode, seat) === mySide ? 'blue' : 'red';
+        const pick = arrange ? `pickable ${arrange.picked === seat ? 'picked' : ''}` : '';
+        const s = seats.find((x) => x.seat === seat);
+        if (!s) {
+          const open = canSit || !!arrange;
+          const invites = !arrange && canSit && !!onInvite;
+          return (
+            <div key={seat} className={`p-mesa-seat ${pos} empty ${pick}`}>
+              <button className="p-mesa-who" disabled={!open} aria-label={invites ? t.social.inviteFriends : t.emptySeat}
+                onClick={() => (arrange ? arrange.onPick(seat) : invites ? onInvite!() : onSit(seat))}>
+                <Chair color={color} rot={SEAT_ROT[pos]} empty={open}>{open && <span className="p-plus">+</span>}</Chair>
+                <span className={`p-plate ${invites ? 'invite' : ''}`}>
+                  <b>{invites ? `+ ${t.patio.freeChair}` : t.emptySeat}</b>
+                  {canSit && !arrange && !invites && <small>{t.sitHere}</small>}
+                </span>
+              </button>
+              {invites && <button className="p-mesa-sit" onClick={() => onSit(seat)}>{t.patio.sitHere}</button>}
+            </div>
+          );
+        }
+        const st = s.user_id ? stats[s.user_id] : undefined;
+        const winRate = st && st.games ? Math.round((100 * st.wins) / st.games) : null;
+        const talking = !!s.user_id && !!speaking?.has(s.user_id);
+        const isReady = s.ready || (!!hostId && s.user_id === hostId);
+        return (
+          <div key={seat} className={`p-mesa-seat ${pos} ${s.user_id === uid ? 'me' : ''} ${talking ? 'speaking' : ''} ${pick}`}>
+            <button className="p-mesa-who" disabled={!st && !arrange} onClick={() => (arrange ? arrange.onPick(seat) : st && onCard(st.id))}>
+              <Chair color={color} rot={SEAT_ROT[pos]}>
+                <span className="p-pers">
+                  {talking && <span className="talk-ring" aria-hidden />}
+                  <span className="p-av"><Avatar name={s.name} url={st?.avatar_url} /></span>
+                </span>
+                {showReady && !s.is_bot && <span className={`ready-dot ${isReady ? 'on' : ''}`}>{isReady ? '✓' : '…'}</span>}
+              </Chair>
+              <span className="p-plate">
+                <b>{s.name}</b>
+                <small>
+                  {s.user_id === uid && <i className="p-you">{t.patio.you}</i>}
+                  {hostId && s.user_id === hostId && <span className="p-crown" title={t.host}>👑</span>}
+                  {s.is_bot && <span className="bot-tag">{t.bot}</span>}
+                  <span className="p-lvl">★ {st ? levelFromXp(st.xp) : s.level}</span>
+                  {winRate !== null && <span>{winRate}%</span>}
+                  {s.user_id && muted?.has(s.user_id) && <span className="muted-tag" aria-label={t.fair.unmute}>🔇</span>}
+                </small>
+              </span>
+            </button>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+function PlayerList({ mode, seats, stats, hostId, uid, showReady, speaking, muted, canSit, emptyHint, onSit, onCard, arrange }: SeatsProps) {
   const { t } = useI18n();
   // Group by side: teams in 2v2, one per player otherwise.
   const groups = mode === '2v2' ? [[0, 2], [1, 3]] : seatsOf(mode).map((s) => [s]);

@@ -486,7 +486,7 @@ const dict = {
       tagline: 'DOMINÓ DOMINICANO',
       merry: '¡FELIZ NAVIDAD!', aguinaldo: 'Aguinaldo',
       yourChair: 'Tu silla', expiresIn: 'Vence en',
-      yourTable: 'Tu mesa', freeChair: 'Invitar', you: 'Tú',
+      yourTable: 'Tu mesa', freeChair: 'Invitar', sitHere: 'Sentarme aquí', you: 'Tú',
     },
     myTable: {
       waiting: 'Sigues sentado en una mesa', playing: 'Tienes una partida en curso', ready: '¡Tu mesa está lista!',
@@ -1381,7 +1381,7 @@ const dict = {
       tagline: 'DOMINICAN DOMINOES',
       merry: 'MERRY CHRISTMAS!', aguinaldo: 'Holiday gift',
       yourChair: 'Your chair', expiresIn: 'Expires in',
-      yourTable: 'Your table', freeChair: 'Invite', you: 'You',
+      yourTable: 'Your table', freeChair: 'Invite', sitHere: 'Sit here', you: 'You',
     },
     myTable: {
       waiting: "You're still sitting at a table", playing: 'You have a game in progress', ready: 'Your table is ready!',

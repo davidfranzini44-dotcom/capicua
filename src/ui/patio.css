@@ -73,7 +73,10 @@ html[data-look=patio][data-season=navidad] {
 html[data-look=patio] body { background: var(--p-floor); background-color: var(--bg); font-weight: 700; }
 
 /* Dark surfaces: slates, felt and wood. Text on them is chalk. */
-html[data-look=patio] :is(.sheet, .p-slate, .p-felt, .p-wood, .my-table, .table-settings, .reveal-backdrop, .gameover-backdrop) {
+/* Sides: blue for mine, red for theirs (and two more in free-for-all); chalk versions on a slate. */
+html[data-look=patio] { --p-us: var(--p-blue); --p-them: var(--p-red); --p-c3: #2faa69; --p-c4: #e39a1a; }
+html[data-look=patio] :is(.sheet, .p-slate, .table-settings, .scores) { --p-us: var(--p-chalkB); --p-them: var(--p-chalkR); --p-c3: #8be8b4; --p-c4: var(--p-chalkY); }
+html[data-look=patio] :is(.sheet, .p-slate, .p-felt, .felt, .p-wood, .my-table, .table-settings, .reveal-backdrop, .gameover-backdrop) {
   --text: var(--p-chalk); --muted: rgba(245,242,231,.76); --us: var(--p-chalkY); --them: var(--p-chalkR);
   color: var(--p-chalk); color-scheme: dark;
 }
@@ -645,6 +648,205 @@ html[data-look=patio] .p-invite-left svg { width: 12px; height: 12px; vertical-a
 html[data-look=patio] .invite-main small.invite-warn { color: #6b4700; }
 html[data-look=patio] .invite-main small.invite-warn b { color: #3d2900; }
 html[data-look=patio] .invite-toast.warning { box-shadow: 0 4px 0 var(--p-goldD), inset 0 0 0 2.5px var(--p-gold), 0 12px 24px rgba(0,0,0,.35); }
+
+/* ---------- plain screens, cards and small print ---------- */
+html[data-look=patio] .card {
+  --text: var(--p-ink); --muted: var(--p-soft); --us: #96600a; --them: #c23328; color: var(--p-ink); color-scheme: light;
+  background: var(--p-iv-bg); border: 0; border-radius: 16px; box-shadow: 0 4px 0 var(--p-ivE), inset 0 2px 0 #fff, var(--p-castS);
+}
+html[data-look=patio] .card h3 { font: 800 1.08rem/1.15 var(--p-num); }
+html[data-look=patio] .fine { font: 700 .82rem/1.35 var(--p-label); color: var(--muted); }
+html[data-look=patio] .fine.people-only { color: #8a5200; }
+html[data-look=patio] :is(.sheet, .p-slate, .p-felt, .p-wood) .fine.people-only { color: var(--p-chalkY); }
+html[data-look=patio] .error {
+  color: #8f1f17; background: #ffe9e5; border: 0; box-shadow: inset 0 0 0 2px rgba(226,85,74,.55); border-radius: 12px; font: 800 .86rem/1.3 var(--p-label);
+}
+html[data-look=patio] .chip-balance {
+  display: inline-flex; align-items: center; gap: 5px; padding: 6px 13px 4px; border: 3px solid var(--p-w2); border-radius: 99px;
+  background: var(--p-slate); color: var(--p-chalkY); font: 800 1.02rem/1 var(--p-num); box-shadow: var(--p-castS);
+}
+html[data-look=patio] .chip-balance small { font: 800 .72rem/1 var(--p-label); color: rgba(245,242,231,.72); opacity: 1; }
+html[data-look=patio] .voice-pill { color: #fff; font-family: var(--p-num); box-shadow: var(--p-castS); }
+html[data-look=patio] .voice-pill:not(.join):not(.live):not(.muted):not(.blocked):not(.hear) { background: #3c4a46; border-color: rgba(255,255,255,.4); }
+
+/* ---------- the lobby: «Tu mesa» from above ---------- */
+html[data-look=patio] .p-lobby { position: relative; gap: 10px; padding-left: 14px; padding-right: 14px; }
+html[data-look=patio] .p-lobby > :where(:not(.p-deco)) { position: relative; z-index: 1; }
+html[data-look=patio] .p-lobby-plant { right: -40px; top: 210px; width: 104px; height: 104px; }
+html[data-look=patio] .p-lobby .hub-top { min-height: 44px; }
+html[data-look=patio] .p-back { width: 44px; height: 44px; flex: none; }
+html[data-look=patio] .p-back svg { width: 22px; height: 22px; display: block; }
+html[data-look=patio] .lobby-title.p-slate { padding: 7px 12px 8px; }
+html[data-look=patio] .lobby-title h2 { font: 400 1.7rem/1.05 var(--p-chalkfont); color: var(--p-chalk); letter-spacing: .01em; }
+html[data-look=patio] .p-lobby-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+html[data-look=patio] .p-lobby-head h2 { text-align: left; min-width: 0; }
+html[data-look=patio] .p-lobby-code { display: grid; justify-items: end; flex: none; }
+html[data-look=patio] .p-lobby-code small { font: 800 .66rem/1 var(--p-label); color: rgba(245,242,231,.72); }
+html[data-look=patio] .p-lobby-code b { font: 400 1.75rem/1 var(--p-chalkfont); letter-spacing: .14em; margin-right: -.14em; color: var(--p-chalkY); }
+html[data-look=patio] .rule-chips { gap: 5px; margin-top: 6px; }
+html[data-look=patio] .rule-chips span { font: 800 .72rem/1.2 var(--p-label); padding: 3px 9px 2px; background: rgba(245,242,231,.13); color: var(--p-chalk); }
+html[data-look=patio] .p-lobby-head + .rule-chips { justify-content: flex-start; }
+html[data-look=patio] .rule-chips span.off { opacity: .55; }
+
+html[data-look=patio] .phase-banner { border: 0; border-radius: 16px; padding: 10px 14px; }
+html[data-look=patio] .phase-banner.countdown {
+  --text: var(--p-chalk); color: var(--p-chalk); background: var(--p-slate-bg); border: 6px solid var(--p-w2); box-shadow: var(--p-slate-sh), var(--p-cast);
+  flex-direction: row; justify-content: center; gap: 12px; font: 400 1.35rem/1 var(--p-chalkfont);
+}
+html[data-look=patio] .phase-banner.countdown b { font: 400 2.9rem/1 var(--p-chalkfont); color: var(--p-chalkY); }
+html[data-look=patio] .phase-banner.ready { background: var(--p-iv-bg); box-shadow: 0 4px 0 var(--p-ivE), inset 0 0 0 2.5px var(--p-gold), var(--p-castS); }
+html[data-look=patio] .phase-banner.ready strong { color: var(--p-ink); font: 800 1.12rem/1.15 var(--p-num); }
+html[data-look=patio] .phase-banner.ready > span { font: 700 .84rem/1.3 var(--p-label); color: var(--p-soft); }
+html[data-look=patio] .ready-secs { font: 800 1.35rem/1 var(--p-num); background: var(--p-slate); color: var(--p-chalkY); padding: 5px 12px 3px; }
+
+/* The table and its chairs. --cw is one chair; the table is --tw; chairs tuck a little under its edge. */
+html[data-look=patio] .p-mesa {
+  --cw: min(23vw, 11.6vh, 96px); --tw: calc(var(--cw) * 1.62); --reach: calc(var(--tw) / 2 - var(--cw) * .14);
+  --pt: 40px; --pb: 42px; --cy: calc(var(--pt) + var(--cw) * .86 + var(--tw) / 2);
+  position: relative; flex: none; height: calc(var(--pt) + var(--tw) + var(--cw) * 1.72 + var(--pb)); margin: 0 -6px;
+}
+html[data-look=patio] .p-mesa.sits { --pt: 52px; }
+html[data-look=patio] .p-mesa.mode-1v1 { --tw: calc(var(--cw) * 1.5); }
+html[data-look=patio] .p-mesa-table {
+  position: absolute; left: 50%; top: var(--cy); width: var(--tw); height: var(--tw); margin: calc(var(--tw) / -2) 0 0 calc(var(--tw) / -2);
+  border-radius: 20px; padding: 8px; z-index: 2; display: block;
+}
+html[data-look=patio] .p-mesa-table > .p-felt { position: relative; display: grid; place-items: center; width: 100%; height: 100%; border-radius: 13px; padding: 6px; text-align: center; }
+/* Nothing to say on the felt: two fichas face down wait for the game. */
+html[data-look=patio] .p-mesa-table > .p-felt:empty::before, html[data-look=patio] .p-mesa-table > .p-felt:empty::after {
+  content: ""; position: absolute; left: 50%; top: 50%; width: 20%; height: 39%; border-radius: 5px;
+  background: linear-gradient(#fffaf0, #f1e6cb); box-shadow: 0 2.5px 0 #b29e72, 2px 4px 4px rgba(0,0,0,.35);
+}
+html[data-look=patio] .p-mesa-table > .p-felt:empty::before { transform: translate(-118%, -52%) rotate(-13deg); }
+html[data-look=patio] .p-mesa-table > .p-felt:empty::after { transform: translate(8%, -46%) rotate(9deg); }
+html[data-look=patio] .p-mesa-table small { font: 800 .74rem/1.25 var(--p-label); color: rgba(245,242,231,.92); max-width: 15ch; }
+html[data-look=patio] .p-mesa-seat { position: absolute; display: grid; justify-items: center; width: var(--cw); }
+html[data-look=patio] .p-mesa-seat.top { left: 50%; margin-left: calc(var(--cw) / -2); bottom: calc(100% - var(--cy) + var(--reach)); }
+html[data-look=patio] .p-mesa-seat.bottom { left: 50%; margin-left: calc(var(--cw) / -2); top: calc(var(--cy) + var(--reach)); }
+html[data-look=patio] .p-mesa-seat.left { top: calc(var(--cy) - var(--cw) / 2); right: calc(50% + var(--reach)); }
+html[data-look=patio] .p-mesa-seat.right { top: calc(var(--cy) - var(--cw) / 2); left: calc(50% + var(--reach)); }
+html[data-look=patio] .p-mesa-who {
+  display: grid; justify-items: center; gap: 3px; width: var(--cw); padding: 0; margin: 0; border: 0; background: none; color: inherit; font: inherit;
+  -webkit-tap-highlight-color: transparent;
+}
+html[data-look=patio] .p-mesa-who:disabled { opacity: 1; }
+html[data-look=patio] .p-mesa-who > .p-ch { width: var(--cw); transition: transform .12s; }
+html[data-look=patio] .p-mesa-who:active:not(:disabled) > .p-ch { transform: scale(.95); }
+/* Name plates: above the chair at the top, under it elsewhere; wider than the chair without moving it. */
+html[data-look=patio] .p-mesa-seat .p-plate {
+  position: relative; z-index: 3; display: grid; justify-items: center; gap: 1px; width: max-content; max-width: max(calc(var(--cw) * 1.7), 112px); padding: 4px 9px 2px;
+}
+html[data-look=patio] .p-mesa-seat.top .p-plate { order: -1; }
+html[data-look=patio] .p-mesa-seat.top .p-mesa-sit { order: -1; margin: 0 0 2px; }
+html[data-look=patio] .p-mesa-seat.left .p-plate, html[data-look=patio] .p-mesa-seat.left .p-mesa-sit { transform: translateX(-9px); }
+html[data-look=patio] .p-mesa-seat.right .p-plate, html[data-look=patio] .p-mesa-seat.right .p-mesa-sit { transform: translateX(9px); }
+html[data-look=patio] .p-mesa-seat .p-plate b { font: 800 .86rem/1.1 var(--p-num); max-width: 100%; padding: 3px 0 1px; margin: -3px 0 -1px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+html[data-look=patio] .p-mesa-seat .p-plate .bot-tag { font: 800 .62rem/1 var(--p-label); text-transform: uppercase; letter-spacing: .04em; padding: 2px 5px 1px; border-radius: 6px; background: #d9d2c0; color: var(--p-ink); }
+html[data-look=patio] .p-mesa-seat .p-plate .muted-tag, html[data-look=patio] .p-crown { font-size: .72rem; line-height: 1; }
+html[data-look=patio] .p-mesa-seat .p-plate > small { display: flex; align-items: center; gap: 5px; font: 800 .68rem/1 var(--p-label); color: var(--p-soft); white-space: nowrap; padding-bottom: 2px; }
+html[data-look=patio] .p-mesa-seat.empty .p-plate > small { display: block; white-space: normal; text-align: center; max-width: 11ch; line-height: 1.1; }
+html[data-look=patio] .p-lvl { color: #96600a; }
+html[data-look=patio] .p-you { font: 800 .64rem/1 var(--p-num); font-style: normal; letter-spacing: .04em; padding: 3px 6px 1px; border-radius: 8px; color: #fff; background: var(--p-blue); }
+html[data-look=patio] .p-mesa-seat .p-plate.invite { background: #fff; box-shadow: 0 3px 0 #bfe3cd, inset 0 0 0 2px var(--p-go), var(--p-castS); }
+html[data-look=patio] .p-mesa-seat .p-plate.invite b { color: var(--p-go2); }
+html[data-look=patio] .p-mesa-sit {
+  position: relative; z-index: 3; margin-top: 3px; padding: 5px 6px 3px; border: 0; background: none; width: max-content;
+  font: 800 .72rem/1 var(--p-label); color: #1f56a8; text-decoration: underline; text-underline-offset: 2px;
+  text-shadow: 0 0 4px #fff, 0 0 4px #fff, 0 0 6px #fff;
+}
+html[data-look=patio] .p-mesa .ready-dot {
+  top: 0; right: 0; z-index: 4; width: 23px; height: 23px; border: 2px solid #fff; background: #8b948f; color: #fff; font: 800 .8rem/1 var(--p-num);
+  box-shadow: 0 2px 3px rgba(0,0,0,.3);
+}
+html[data-look=patio] .p-mesa .ready-dot.on { background: var(--p-go); color: #fff; }
+html[data-look=patio] .p-mesa-seat.left .ready-dot { right: auto; left: 0; }
+html[data-look=patio] .p-mesa-seat.bottom .ready-dot { top: auto; bottom: 0; }
+html[data-look=patio] .p-mesa .talk-ring { inset: -5px; z-index: 2; }
+html[data-look=patio] .p-mesa-seat.speaking .p-av { box-shadow: 0 0 0 3px #3ddc84, 0 0 12px 3px rgba(61,220,132,.6); }
+/* Arranging: every chair can be picked; the picked one lifts. */
+html[data-look=patio] .p-mesa-seat.pickable .p-ch { animation: p-wiggle 1.1s ease-in-out infinite; }
+html[data-look=patio] .p-mesa-seat.pickable:nth-of-type(odd) .p-ch { animation-delay: -.4s; }
+html[data-look=patio] .p-mesa-seat.picked .p-ch { animation: none; transform: scale(1.1); filter: drop-shadow(0 0 0 #fff) drop-shadow(0 0 7px var(--p-gold)); }
+html[data-look=patio] .p-mesa-seat.picked .p-plate { box-shadow: 0 3px 0 var(--p-goldD), inset 0 0 0 2px var(--p-gold), var(--p-castS); }
+@keyframes p-wiggle { 0%, 100% { transform: rotate(-2.2deg); } 50% { transform: rotate(2.2deg); } }
+
+html[data-look=patio] .team-tools { margin: -2px 0 0; gap: 7px; }
+html[data-look=patio] .team-tools .btn { padding: 9px 13px 6px; font-size: .9rem; border-radius: 13px; }
+html[data-look=patio] .team-hint { color: var(--p-ink); background: rgba(255,250,240,.86); border-radius: 10px; padding: 5px 9px 4px; width: auto; }
+html[data-look=patio] .p-lobby-invite .p-chip { white-space: normal; text-align: center; text-decoration: none; font-size: .8rem; line-height: 1.08; height: 62px; padding: 3px 5px 1px; gap: 2px; }
+html[data-look=patio] .p-lobby-invite .p-chip > svg { width: 23px; height: 23px; }
+html[data-look=patio] .p-lobby-invite .p-chip.wa { background: linear-gradient(#35d977, #1fb85c); color: #fff; box-shadow: 0 4px 0 #128c4a, inset 0 2px 0 rgba(255,255,255,.4), var(--p-castS); text-shadow: 0 1px 0 rgba(0,0,0,.2); }
+html[data-look=patio] .p-lobby-invite .p-chip.wa > svg { color: #fff; }
+/* Start / ready stays at the foot of the screen, on a wood rail like the menu's, while the rest scrolls under it. */
+html[data-look=patio] .p-lobby.kind-custom { padding-bottom: 0; }
+html[data-look=patio] .p-lobby > .p-lobby-foot {
+  position: sticky; bottom: 0; z-index: 5; margin: auto -14px 0; padding: 10px 14px calc(12px + env(safe-area-inset-bottom));
+  display: grid; gap: 8px; border-radius: 20px 20px 0 0; background: var(--p-wood-bg);
+  box-shadow: inset 0 2px 0 rgba(255,255,255,.28), 0 -5px 12px rgba(28,40,52,.28);
+}
+html[data-look=patio] .p-lobby-foot .btn.primary:disabled { opacity: 1; filter: saturate(.35) brightness(.92); }
+html[data-look=patio] .lobby-actions .btn.wide { font-size: 1.3rem; padding: 13px 16px 10px; border-radius: 17px; }
+html[data-look=patio] .lobby-actions .btn.ghost.wide { color: var(--p-go2); box-shadow: 0 4px 0 #bfe3cd, inset 0 0 0 2.5px var(--p-go), inset 0 2px 0 #fff, var(--p-castS); }
+html[data-look=patio] .p-lobby > .fine { background: rgba(255,250,240,.8); border-radius: 10px; padding: 5px 10px 4px; color: var(--p-ink); align-self: center; }
+html[data-look=patio] .p-lobby > .fine.people-only { color: #7a4700; }
+html[data-look=patio] .side-bets .bet-row { border-top-color: rgba(42,33,24,.12); }
+html[data-look=patio] .side-bets .bet-row.placed { background: rgba(47,170,105,.14); }
+html[data-look=patio] .side-bets .bet-placed b { color: var(--p-go2); }
+html[data-look=patio] .bet-label strong { color: #96600a; font-family: var(--p-num); }
+@media (max-width: 340px) {
+  html[data-look=patio] .p-mesa-seat .p-plate b { font-size: .8rem; }
+  html[data-look=patio] .p-lobby-invite .p-chip { font-size: .74rem; }
+  html[data-look=patio] .lobby-title h2 { font-size: 1.5rem; }
+}
+@media (prefers-reduced-motion: reduce) {
+  html[data-look=patio] .p-mesa-seat.pickable .p-ch { animation: none; }
+}
+
+/* ---------- looking for a table ---------- */
+html[data-look=patio] .p-queue { position: relative; justify-content: flex-start; gap: 10px; padding-left: 14px; padding-right: 14px; }
+html[data-look=patio] .p-queue > :where(:not(.p-deco)) { position: relative; z-index: 1; }
+html[data-look=patio] .p-queue-plant { left: -38px; top: 96px; width: 100px; height: 100px; transform: rotate(60deg); }
+html[data-look=patio] .p-queue-head { align-self: stretch; padding: 7px 14px 8px; text-align: left; }
+html[data-look=patio] .p-queue-head .screen-title { text-align: left; font: 400 1.75rem/1.05 var(--p-chalkfont); color: var(--p-chalk); }
+html[data-look=patio] .p-queue-head .queue-meta { font: 800 .88rem/1.2 var(--p-label); color: rgba(245,242,231,.8); margin-top: 2px; }
+html[data-look=patio] .p-queue-mesa { --tw: calc(var(--cw) * 1.9); --pt: 8px; --pb: 8px; align-self: stretch; margin: auto -6px; }
+html[data-look=patio] .p-queue-mesa.mode-1v1 { --tw: calc(var(--cw) * 1.9); }
+html[data-look=patio] .p-queue-mesa .p-felt { align-content: center; gap: 2px; }
+html[data-look=patio] .p-queue-mesa .p-mesa-seat { pointer-events: none; }
+html[data-look=patio] .p-queue-mesa .p-mesa-seat .p-ch { width: var(--cw); }
+html[data-look=patio] .p-queue .searching-tiles { display: flex; height: 34px; gap: 6px; }
+html[data-look=patio] .p-queue .searching-tiles span { width: 14px; height: 27px; border-radius: 4px; background: linear-gradient(#fffaf0, #f1e6cb); box-shadow: 0 2px 0 #b29e72, 1.5px 3px 3px rgba(0,0,0,.35); }
+html[data-look=patio] .p-queue .queue-clock { font: 800 2.7rem/1 var(--p-num); color: #fff8e6; text-shadow: 0 3px 0 rgba(0,0,0,.28); font-variant-numeric: tabular-nums; padding-top: 4px; }
+html[data-look=patio] .p-queue-mesa .fine { font: 800 .8rem/1 var(--p-num); color: var(--p-chalk); background: rgba(0,0,0,.28); border-radius: 99px; padding: 6px 11px 4px; white-space: nowrap; }
+html[data-look=patio] .p-queue > .fine { background: rgba(255,250,240,.86); border-radius: 12px; padding: 7px 12px 6px; color: var(--p-ink); align-self: stretch; }
+html[data-look=patio] .note-ok { color: #156b40; font: 800 .9rem/1.3 var(--p-label); background: #e2f6ea; border-radius: 12px; padding: 7px 12px 6px; }
+html[data-look=patio] :is(.sheet, .p-slate, .p-felt, .p-wood) .note-ok { background: none; padding: 0; color: #8be8b4; }
+html[data-look=patio] .quiet-card { width: 100%; padding: 13px 14px 10px; gap: 8px; }
+html[data-look=patio] .quiet-card > b { font: 800 1.12rem/1.15 var(--p-num); }
+html[data-look=patio] .quiet-card > p { font: 700 .88rem/1.35 var(--p-label); }
+html[data-look=patio] .quiet-card .btn.primary small { font: 700 .76rem/1.2 var(--p-label); opacity: .92; }
+html[data-look=patio] .quiet-card .link-btn { margin: 0; padding: 6px 8px 2px; }
+html[data-look=patio] .p-queue-cancel { align-self: stretch; margin-top: auto; color: #b3261e; font-size: 1.2rem; padding: 12px 16px 9px; box-shadow: 0 4px 0 #d58f86, inset 0 0 0 2.5px var(--p-red), inset 0 2px 0 #fff, var(--p-castS); }
+html[data-look=patio] .p-queue-mesa + .fine { margin-top: auto; }
+html[data-look=patio] .p-queue-mesa ~ .p-queue-cancel { margin-top: 0; }
+/* The suggestion needs the room on short phones: the chairs go, the table stays with the clock. */
+@media (max-height: 700px) {
+  html[data-look=patio] .p-queue.quiet .p-queue-mesa { --cw: 0px; --tw: 0px; height: auto; margin: 0; }
+  html[data-look=patio] .p-queue.quiet .p-mesa-seat { display: none; }
+  html[data-look=patio] .p-queue.quiet .p-mesa-table { position: relative; left: auto; top: auto; margin: 0 auto; width: 100%; height: auto; padding: 6px; border-radius: 16px; }
+  html[data-look=patio] .p-queue.quiet .p-felt { grid-auto-flow: column; justify-content: center; align-items: center; gap: 12px; padding: 7px 10px; }
+  html[data-look=patio] .p-queue.quiet .searching-tiles { display: none; }
+  html[data-look=patio] .p-queue.quiet .queue-clock { font-size: 1.8rem; padding-top: 3px; }
+}
+@media (max-height: 600px) {
+  html[data-look=patio] .p-queue.quiet { gap: 8px; }
+  html[data-look=patio] .p-queue.quiet > .fine { display: none; }
+  html[data-look=patio] .p-queue.quiet .p-queue-head .screen-title { font-size: 1.45rem; }
+  html[data-look=patio] .quiet-card { padding: 10px 12px 6px; gap: 7px; }
+  html[data-look=patio] .quiet-card > p { font-size: .82rem; line-height: 1.28; }
+  html[data-look=patio] .quiet-card .btn { padding: 9px 12px 6px; font-size: .98rem; }
+  html[data-look=patio] .p-queue.quiet .p-queue-cancel { font-size: 1.05rem; padding: 10px 16px 7px; }
+}
 
 /* =====================================================================
    El patio en Navidad (data-season="navidad"): decoration only.

@@ -1,5 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { AppleLogoIcon } from '@phosphor-icons/react';
+import { PATIO } from '../lib/skin';
+import { Chair, PatioGround, Prop } from './patio';
 import type { Mode, Ruleset } from '../../supabase/functions/_shared/domino.ts';
 import { BONUS_POINTS, botsAllowed, CHIPS, customBotsAllowed, LEAVER_XP, levelFromXp, MODES, REGLAS, TURN_SECONDS, xpForLevel, type CustomSettings } from '../../supabase/functions/_shared/table.ts';
 import { useI18n } from '../i18n';
@@ -1077,13 +1079,42 @@ export function QueueScreen({ stake, mode, ruleset = 'traditional', notice, onMa
     await api('queue_leave').catch(() => new Promise((r) => setTimeout(r, 600)).then(() => api('queue_leave')).catch(() => {}));
     go();
   };
+  const meta = ruleset === 'arcade' ? `⚡ ${t.arcade.name} · ${t.arcade.goal}` : `${stake === 0 ? `🤝 ${t.friendly}` : `${t.sala} ${stake.toLocaleString()}`} · ${t.modes[mode].name}`;
+  const clock = `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, '0')}`;
   return (
-    <div className={`screen center queue-screen ${quiet ? 'quiet' : ''}`}>
-      <div className="searching-tiles" aria-hidden><span /><span /><span /></div>
-      <h2 className="screen-title">{t.searching}</h2>
-      <p className="queue-meta">{ruleset === 'arcade' ? `⚡ ${t.arcade.name} · ${t.arcade.goal}` : `${stake === 0 ? `🤝 ${t.friendly}` : `${t.sala} ${stake.toLocaleString()}`} · ${t.modes[mode].name}`}</p>
-      <p className="queue-clock">{Math.floor(secs / 60)}:{String(secs % 60).padStart(2, '0')}</p>
-      <p className="fine">{waiting} {t.inQueue}</p>
+    <div className={`screen center queue-screen ${PATIO ? 'p-queue' : ''} ${quiet ? 'quiet' : ''}`}>
+      {PATIO ? (
+        // El patio: the same title, clock and count, on a table that waits with its chairs empty
+        // (who else is in line is not known here, so no one is drawn).
+        <>
+          <i className="p-deco" aria-hidden><PatioGround /><Prop kind="plant" className="p-queue-plant" /></i>
+          <header className="p-queue-head p-slate">
+            <h2 className="screen-title">{t.searching}</h2>
+            <p className="queue-meta">{meta}</p>
+          </header>
+          <div className={`p-mesa p-queue-mesa mode-${mode}`}>
+            <span className="p-mesa-table p-wood">
+              <span className="p-felt">
+                <span className="searching-tiles" aria-hidden><span /><span /><span /></span>
+                <p className="queue-clock">{clock}</p>
+                <p className="fine">{waiting} {t.inQueue}</p>
+              </span>
+            </span>
+            <span className="p-mesa-seat bottom" aria-hidden><Chair color="blue" rot={180} /></span>
+            <span className="p-mesa-seat top" aria-hidden><Chair color={mode === '2v2' ? 'blue' : mode === 'ffa' ? 'grn' : 'red'} rot={0} empty /></span>
+            {mode !== '1v1' && <span className="p-mesa-seat left" aria-hidden><Chair color={mode === 'ffa' ? 'amb' : 'red'} rot={270} empty /></span>}
+            {mode !== '1v1' && <span className="p-mesa-seat right" aria-hidden><Chair color="red" rot={90} empty /></span>}
+          </div>
+        </>
+      ) : (
+        <>
+          <div className="searching-tiles" aria-hidden><span /><span /><span /></div>
+          <h2 className="screen-title">{t.searching}</h2>
+          <p className="queue-meta">{meta}</p>
+          <p className="queue-clock">{clock}</p>
+          <p className="fine">{waiting} {t.inQueue}</p>
+        </>
+      )}
       {/* Bots only fill a table once a second person is searching (1 vs 1 needs just the two of them). */}
       {botsAllowed(mode, stake) && mode !== '1v1' && <p className="fine">{t.botsSoon}</p>}
       {notice && <p className="note-ok">{notice}</p>}
@@ -1100,7 +1131,7 @@ export function QueueScreen({ stake, mode, ruleset = 'traditional', notice, onMa
           <button className="link-btn" onClick={() => setDismissedAt(secs)}>{t.quiet.keepWaiting}</button>
         </section>
       )}
-      <button className="btn ghost" onClick={() => leaveThen(onCancel)}>{t.cancel}</button>
+      <button className={`btn ghost ${PATIO ? 'p-queue-cancel' : ''}`} onClick={() => leaveThen(onCancel)}>{t.cancel}</button>
     </div>
   );
 }
