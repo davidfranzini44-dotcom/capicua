@@ -10,7 +10,7 @@ import { snoozeInstall, type Install } from '../lib/install';
 import type { Profile } from '../lib/supabase';
 import type { MyTable } from '../lib/seating';
 import { isSoundOn, setSoundOn } from '../quickchat';
-import { Avatar } from './common';
+import { Avatar, useSaveAccountLabel } from './common';
 import { TileShape } from './Tile';
 import { EnvelopeSimpleIcon, ExportIcon, GearSixIcon, GiftIcon, HouseIcon, TargetIcon, TrophyIcon, UserIcon, UsersThreeIcon } from '@phosphor-icons/react';
 import { NAVIDAD, PATIO } from '../lib/skin';
@@ -131,6 +131,7 @@ export function shareGame(shareText: string) {
 
 export function HomeTab(p: HomeProps) {
   const { t, lang } = useI18n();
+  const saveLabel = useSaveAccountLabel();
   const level = p.profile ? levelFromXp(p.profile.xp) : null;
   // Signed in: «Invitar» opens my table (inviting happens there). Signed out there's no table to open: share the game.
   const invite = () => (p.onInvite ? p.onInvite() : shareGame(t.shareText));
@@ -159,7 +160,7 @@ export function HomeTab(p: HomeProps) {
         </div>
 
         {p.guest && p.onLinkGoogle && (
-          <button className="guest-strip" onClick={p.onLinkGoogle}>👤 {t.guestBanner} <b>{t.linkGoogle} →</b></button>
+          <button className="guest-strip" onClick={p.onLinkGoogle}>👤 {t.guestBanner} <b>{saveLabel} →</b></button>
         )}
         {p.notice && <p className="home-notice">{p.notice}</p>}
         {p.table && <MyTableCard table={p.table} onResume={p.onResume} onLeave={p.onLeaveTable} leaving={p.leavingTable} me={p.profile} />}
@@ -238,7 +239,7 @@ export function HomeTab(p: HomeProps) {
       </div>
 
       {p.guest && p.onLinkGoogle && (
-        <button className="guest-strip" onClick={p.onLinkGoogle}>👤 {t.guestBanner} <b>{t.linkGoogle} →</b></button>
+        <button className="guest-strip" onClick={p.onLinkGoogle}>👤 {t.guestBanner} <b>{saveLabel} →</b></button>
       )}
       {p.notice && <p className="home-notice">{p.notice}</p>}
       {p.table && <MyTableCard table={p.table} onResume={p.onResume} onLeave={p.onLeaveTable} leaving={p.leavingTable} />}

@@ -40,6 +40,18 @@ html[data-look=patio] .card .label, html[data-look=patio] .card.form .label { co
 html[data-look=patio] .name-status.bad, html[data-look=patio] .tour-when.error { color: #a82f27; }
 html[data-look=patio] .name-status.ok { color: #156b40; }
 html[data-look=patio] .name-status { align-self: flex-start; font: 800 .82rem/1.3 var(--p-label); }
+/* Entrar con correo: on the tiles the words sit on paper; in a sheet (slate) they're chalk. */
+html[data-look=patio] .email-form .label { align-self: flex-start; padding: 4px 10px 2px; border-radius: 9px; background: rgba(255,250,240,.92); color: var(--p-ink); font: 800 .8rem/1.2 var(--p-label); letter-spacing: .04em; }
+html[data-look=patio] .email-sent { align-self: center; padding: 8px 14px 6px; border-radius: 12px; background: rgba(255,250,240,.94); color: var(--p-ink); font: 700 .98rem/1.3 var(--p-label); box-shadow: 0 1px 2px rgba(28,40,52,.16); }
+html[data-look=patio] .email-sent b { color: #b5651d; font: 800 1.02rem/1.3 var(--p-num); }
+html[data-look=patio] .email-form > .fine, html[data-look=patio] .screen > .menu > .fine { align-self: center; padding: 5px 11px 4px; border-radius: 10px; background: rgba(255,250,240,.9); color: var(--p-soft); box-shadow: 0 1px 2px rgba(28,40,52,.14); }
+html[data-look=patio] .email-links .link-btn { padding: 7px 12px 4px; border-radius: 10px; background: var(--p-iv-bg); color: var(--p-ink); text-decoration: none; font: 800 .86rem/1.2 var(--p-num); box-shadow: 0 2px 0 var(--p-ivE), inset 0 2px 0 #fff; }
+html[data-look=patio] .email-links .link-btn:disabled { color: var(--p-soft); opacity: .8; }
+html[data-look=patio] .sheet .email-form .label, html[data-look=patio] .sheet .email-sent, html[data-look=patio] .sheet .email-form > .fine { padding: 0; background: none; box-shadow: none; }
+html[data-look=patio] .sheet .email-form .label { color: var(--muted); }
+html[data-look=patio] .sheet .email-sent { color: var(--p-chalk); }
+html[data-look=patio] .sheet .email-sent b { color: var(--p-chalkY); }
+html[data-look=patio] .sheet .email-form > .fine { color: var(--muted); }
 html[data-look=patio] .name-status:not(:empty) { padding: 3px 9px 2px; border-radius: 9px; background: rgba(255,250,240,.92); }
 html[data-look=patio] .sheet .name-status:not(:empty) { background: none; padding: 0; }
 html[data-look=patio] .p-lobby .lobby-actions > .fine { flex: 0 1 auto; padding: 5px 11px 4px; border-radius: 10px; background: rgba(255,250,240,.9); color: var(--p-soft); }

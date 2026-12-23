@@ -54,6 +54,25 @@ Supabase project, update the `push_url` row in `app_secrets` to that project's f
    Until these exist the shop says "La tienda abre pronto".
    Chips never convert back to money — there is no cash-out anywhere.
 
+5. **Entrar con correo (email + a 6-digit code, no password)** — built, and switched off by
+   `EMAIL_SIGNIN` in `src/lib/emailSignIn.ts`. Supabase's own mail sender only delivers to the
+   project's team, so the game needs a mail service first:
+   - A mail service that sends as capicua.fun (Resend, Brevo, Amazon SES…): add the domain there
+     and create the DNS records it asks for at Network Solutions (the domain has no mail records today).
+   - Supabase → Authentication → Emails → SMTP Settings: the service's host, port, user and
+     password; sender name `Capicúa`, sender address at capicua.fun.
+   - Supabase → Authentication → Emails → Templates: **Confirm sign up**, **Magic link** and
+     **Change email address** all get the body and subject in `supabase/email-code.html`
+     (the code `{{ .Token }}`, no link).
+   - Supabase → Authentication → Sign In / Providers → Email: on, "Confirm email" on,
+     "Email OTP length" 6. Authentication → Rate Limits: emails per hour (30 is the start).
+   - Try it with a real address, then set `EMAIL_SIGNIN = true` and redeploy the site.
+
+   What it does: «Entrar con correo» on the sign-in screen (a new address makes a new account; an
+   address a Google account already uses opens that same account), and «Guardar mi cuenta» for
+   guests offers Google or their email. `/preview.html?s=correo`, `correo-codigo`, `guardar`… show
+   the screens without sending anything.
+
 ## Admin
 Admins are the emails in table `admins` (added by hand, not in this repo).
 Sign in with that Google account → ⚙️ Settings → "Panel de admin". Add more admins with

@@ -958,6 +958,24 @@ button:disabled { cursor: default; }
 .name-suggest small { color: var(--muted); }
 .name-suggest button { border: 1px solid var(--us); background: transparent; color: var(--text); border-radius: 999px; padding: 6px 12px; font: 700 .85rem var(--font); cursor: pointer; }
 .rename-sheet { gap: 12px; }
+/* Entrar con correo: the address, then the code that came by email. */
+.email-form { gap: 10px; }
+.email-form .label { text-align: left; }
+.email-form .name-status { min-height: 0; }
+.email-form .name-suggest button { overflow-wrap: anywhere; text-align: left; }
+.email-sent { margin: 0; text-align: center; line-height: 1.35; }
+.email-sent b { display: block; overflow-wrap: anywhere; color: var(--us); }
+/* Digits only: wide apart, and never smaller than 16px (iOS zooms the page into smaller fields). */
+.email-code { font-variant-numeric: tabular-nums; }
+.email-links { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px 14px; }
+.email-links .link-btn { margin: 0; padding: 6px 0; }
+.email-links .link-btn:disabled { color: var(--muted); text-decoration: none; }
+/* From an invite link: while typing, the invitation keeps its headline only (the keyboard takes half the screen). */
+.signin-invited.by-email .invite-welcome :is(.invite-welcome-icon, .invite-welcome-facts, p:last-child) { display: none; }
+.signin-invited.by-email .invite-welcome { margin-bottom: 0; padding: 12px 14px 10px; }
+.save-sheet { gap: 12px; }
+.save-sheet .email-form { align-self: stretch; }
+.save-sheet > .link-btn { margin: 0; }
 .tab-actions { display: flex; gap: 8px; }
 .tab-actions .btn { flex: 1; }
 .tab-empty { align-items: center; justify-content: center; min-height: 60%; text-align: center; color: var(--muted); }

@@ -8,6 +8,8 @@ import { customRules, publicRules, publicState } from '../../supabase/functions/
 import { LangContext, strings, type Lang } from '../i18n';
 import type { Profile } from '../lib/supabase';
 import { nameKey, setNameRpc } from '../lib/names';
+import { forceEmailSignIn, type EmailProblem } from '../lib/emailSignIn';
+import { SaveAccountSheet, type EmailFormStart } from '../ui/EmailSignIn';
 import type { Voice } from '../lib/useVoice';
 import { VoiceButton } from '../ui/VoiceButton';
 import type { RoomData, RoomRow, SeatRow } from '../lib/useRoom';
@@ -880,6 +882,40 @@ function Screen({ s }: { s: string }) {
         <InviteFriendsSheet target={{ roomId: 'r1' }} seated={s === 'invite-sheet' ? undefined : ['f-long']} onClose={noop} />
       </SocialContext.Provider>
     );
+  }
+  if (s === 'entrar' || s.startsWith('correo') || s.startsWith('guardar')) {
+    // Signing in. entrar: the screen as it is with email sign-in off. correo: the «Entrar con correo» button on it.
+    // correo-dir (the address) | correo-typo (a slip caught) | correo-codigo (the code) | correo-mal (wrong code) | correo-espera
+    // (asked too fast) | correo-sin (no signal) | correo-largo (a long address) | correo-mesa / correo-mesa-codigo (from an invite link).
+    // A guest keeping their account: guardar (Google or email) | guardar-dir | guardar-codigo | guardar-ocupado (that address has
+    // an account) | guardar-listo. Nothing is sent; 123456 is the right code, and ya@gmail.com already has an account.
+    forceEmailSignIn(s !== 'entrar');
+    const send = async (email: string, use: string): Promise<EmailProblem | null> => (use === 'keep' && email === 'ya@gmail.com' ? 'taken' : null);
+    const check = async (_email: string, code: string): Promise<EmailProblem | null> => (code === '123456' ? null : 'bad_code');
+    const long = 'maximiliano.delossantos.rodriguez@hotmail.com';
+    const start: EmailFormStart | undefined =
+      s.endsWith('-dir') ? { email: 'ana.perez@gmail.com' }
+      : s.endsWith('-typo') ? { email: 'ana.perez@gmial.con' }
+      : s.endsWith('-codigo') ? { email: 'ana.perez@gmail.com', step: 'code', wait: 48 }
+      : s.endsWith('-mal') ? { email: 'ana.perez@gmail.com', step: 'code', code: '123450', problem: 'bad_code', wait: 0 }
+      : s.endsWith('-espera') ? { email: 'ana.perez@gmail.com', problem: 'wait' }
+      : s.endsWith('-sin') ? { email: 'ana.perez@gmail.com', problem: 'offline' }
+      : s.endsWith('-largo') ? { email: long, step: 'code', wait: 48 }
+      : s.endsWith('-ocupado') ? { email: 'ya@gmail.com', problem: 'taken' }
+      : undefined;
+    if (s.startsWith('guardar')) {
+      const view = s === 'guardar' ? 'choose' : s === 'guardar-listo' ? 'saved' : 'email';
+      return (
+        <>
+          <Screen s="inicio-invitado" />
+          <SaveAccountSheet onGoogle={noop} onClose={noop} start={{ ...start, view }} send={send} check={check} />
+        </>
+      );
+    }
+    const mesa = s.includes('-mesa');
+    const peek: InvitePeek = { code: 'KSNP', host: 'Yokasta', mode: '2v2', stake: 0, target: 100, ruleset: 'traditional', seated: 1, seats: 4, state: 'open' };
+    const opened = s === 'correo' || s === 'entrar' || s === 'correo-mesa' ? undefined : start ?? {};
+    return <SignIn onBack={noop} known={{ peek: mesa ? peek : undefined, email: opened, send, check }} invited={mesa ? { kind: 'table', code: 'KSNP' } : undefined} />;
   }
   if (s.startsWith('welcome')) {
     // Someone without an account opened an invite link: welcome (open table) | welcome-largo (12-letter host)

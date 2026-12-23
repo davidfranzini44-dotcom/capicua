@@ -13,7 +13,9 @@ import { fitName, NAME_MAX, nextRename, RENAME_DAYS } from '../lib/names';
 import { NameEditor } from './NameEditor';
 import { usePlayerStats, type PlayerStats } from '../lib/useRoom';
 import { setAvatar, uploadAvatar } from '../lib/avatar';
-import { Avatar, ChipBalance, LevelBadge, useErrorText } from './common';
+import { Avatar, ChipBalance, LevelBadge, useErrorText, useSaveAccountLabel } from './common';
+import { useEmailSignIn, type checkEmailCode, type sendEmailCode } from '../lib/emailSignIn';
+import { EmailCodeForm, SaveAccountSheet, type EmailFormStart } from './EmailSignIn';
 import { useChests } from '../lib/useChests';
 import { ChestSlots } from './Chests';
 import { useInstall } from '../lib/install';
@@ -410,6 +412,9 @@ export function MainScreen(p: MainProps) {
   const [admin, setAdmin] = useState(false);
   /** The quick-invite sheet: for one friend, or 'anyone' (the «Invitar» button on Inicio: open my table, invite there). */
   const [quickInvite, setQuickInvite] = useState<Friend | 'anyone' | null>(null);
+  /** «Guardar mi cuenta» (a guest, with email sign-in on): Google or their email. Stays up after saving, to say so. */
+  const [saving, setSaving] = useState(false);
+  const emailOn = useEmailSignIn();
   const social = useSocial();
   const seat = useSeat();
   const signedIn = !!p.profile;
@@ -509,6 +514,12 @@ export function MainScreen(p: MainProps) {
     const { error: e } = await supabase.auth.linkIdentity({ provider: 'google', options: { redirectTo: authReturnUrl() } });
     if (e) throw new ApiError('link_failed');
   });
+  /** A guest keeping their account: straight to Google, or (with email sign-in on) a choice of Google or their email. */
+  const saveAccount = () => {
+    if (!emailOn) return void linkGoogle();
+    setSheet(null);
+    setSaving(true);
+  };
   const signInOr = (fn: () => void) => () => (signedIn ? fn() : p.onSignIn?.());
   const acceptInboxInvite = async (inv: Invite, forfeit = false): Promise<'in_game' | void> => {
     if (!social) return;
@@ -552,7 +563,7 @@ export function MainScreen(p: MainProps) {
         onMode={(mode) => setSheet({ mode })}
         onArcade={() => setSheet('arcade')}
         onInvite={signedIn && p.online ? () => setQuickInvite('anyone') : undefined}
-        onLinkGoogle={p.guest ? linkGoogle : undefined}
+        onLinkGoogle={p.guest ? saveAccount : undefined}
         missions={signedIn && missions.missions.length
           ? { done: missions.done, total: missions.missions.length, claimable: missions.claimable, onOpen: () => setSheet('missions') }
           : undefined}
@@ -564,7 +575,7 @@ export function MainScreen(p: MainProps) {
           <ChestSlots
             chests={chests}
             enabled={signedIn && !p.guest}
-            onNeedAccount={() => (p.guest ? linkGoogle() : p.onSignIn?.())}
+            onNeedAccount={() => (p.guest ? saveAccount() : p.onSignIn?.())}
             onChanged={reloadChests}
           />
         }
@@ -586,9 +597,9 @@ export function MainScreen(p: MainProps) {
       />
     );
   } else if (p.tab === 'profile') {
-    body = <ProfileTab profile={p.profile!} guest={p.guest} onLinkGoogle={linkGoogle} onTournament={p.onTournament} />;
+    body = <ProfileTab profile={p.profile!} guest={p.guest} onLinkGoogle={saveAccount} onTournament={p.onTournament} />;
   } else if (p.tab === 'shop' && SHOP_OPEN) {
-    body = <ShopTab profile={p.profile!} guest={p.guest} onLinkGoogle={linkGoogle} />;
+    body = <ShopTab profile={p.profile!} guest={p.guest} onLinkGoogle={saveAccount} />;
   } else {
     body = <RankingTab me={p.profile!.id} />;
   }
@@ -625,8 +636,9 @@ export function MainScreen(p: MainProps) {
           onOpenChests={() => { setSheet(null); p.onTab('home'); }} />
       )}
       {sheet === 'coins' && p.profile && (
-        <CoinsSheet profile={p.profile} guest={p.guest} onClose={() => setSheet(null)} onError={setError} onLinkGoogle={linkGoogle} />
+        <CoinsSheet profile={p.profile} guest={p.guest} onClose={() => setSheet(null)} onError={setError} onLinkGoogle={saveAccount} />
       )}
+      {saving && <SaveAccountSheet onGoogle={() => { setSaving(false); void linkGoogle(); }} onClose={() => setSaving(false)} />}
       {confirmForfeit && table && (
         <Sheet onClose={() => setConfirmForfeit(false)} className="in-game-sheet">
           <h2>⚠️ {t.myTable.forfeitTitle}</h2>
@@ -681,6 +693,7 @@ export function CoinsSheet({ profile, guest, onClose, onError, onLinkGoogle, cal
 }) {
   const { t } = useI18n();
   const errText = useErrorText();
+  const saveLabel = useSaveAccountLabel();
   const [busy, setBusy] = useState(false);
   const daily = canClaimDaily(profile);
   const rescue = profile.chips < CHIPS.rescueBelow && (!profile.last_rescue || profile.last_rescue < new Date().toISOString().slice(0, 10));
@@ -698,7 +711,7 @@ export function CoinsSheet({ profile, guest, onClose, onError, onLinkGoogle, cal
       {guest ? (
         <>
           <p className="fine">{t.guestBannerSub}</p>
-          <button className="btn primary wide" onClick={onLinkGoogle}>{t.linkGoogle}</button>
+          <button className="btn primary wide" onClick={onLinkGoogle}>{saveLabel}</button>
         </>
       ) : (
         <div className="menu">
@@ -793,6 +806,7 @@ export function ProfileTab({ profile, guest, onLinkGoogle, onTournament, sample 
   sample?: { stats?: PlayerStats; history?: TournamentHistoryRow[] };
 }) {
   const { t } = useI18n();
+  const saveLabel = useSaveAccountLabel();
   const [renaming, setRenaming] = useState(false);
   const liveStats = usePlayerStats([profile.id])[profile.id];
   const liveHistory = useTournamentHistory(profile.id);
@@ -845,7 +859,7 @@ export function ProfileTab({ profile, guest, onLinkGoogle, onTournament, sample 
         <section className="guest-card">
           <strong>👤 {t.guestBanner}</strong>
           <small>{t.guestBannerSub}</small>
-          <button className="btn primary" onClick={onLinkGoogle}>{t.linkGoogle}</button>
+          <button className="btn primary" onClick={onLinkGoogle}>{saveLabel}</button>
         </section>
       )}
       <button className="link-btn signout" onClick={() => supabase.auth.signOut()}>{t.signOut}</button>
@@ -963,6 +977,7 @@ export function RankingList({ rows, by, onBy, me, onCard, children }: {
  */
 export function InviteWelcome({ invited, peek }: { invited: LinkInvite; peek: InvitePeek | null | undefined | 'gone' }) {
   const { t } = useI18n();
+  const emailOn = useEmailSignIn();
   const s = t.social;
   if (invited.kind === 'tournament') {
     return (
@@ -997,7 +1012,7 @@ export function InviteWelcome({ invited, peek }: { invited: LinkInvite; peek: In
           <span>{s.welcomeSeats.replace('{n}', String(peek.seated)).replace('{m}', String(peek.seats))}</span>
         </div>
       )}
-      <p>{peek && peek.stake > 0 ? s.welcomeChips : s.welcomeEnter}</p>
+      <p>{peek && peek.stake > 0 ? (emailOn ? s.welcomeChipsEmail : s.welcomeChips) : s.welcomeEnter}</p>
     </section>
   );
 }
@@ -1023,13 +1038,16 @@ export function SignIn({ onBack, invited, known }: {
   onBack: () => void;
   /** Came by an invite link: the invitation shows on top, and signing in seats them at that table. */
   invited?: LinkInvite;
-  /** The preview gallery: what the server would say, already in hand (nothing is asked). */
-  known?: { peek: InvitePeek | null | undefined | 'gone' };
+  /** The preview gallery: what the server would say, already in hand (nothing is asked) — and the email steps, opened. */
+  known?: { peek: InvitePeek | null | undefined | 'gone'; email?: EmailFormStart; send?: typeof sendEmailCode; check?: typeof checkEmailCode };
 }) {
   const { t } = useI18n();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(false);
   const providers = useAuthProviders();
+  const emailOn = useEmailSignIn();
+  /** «Entrar con correo» was tapped: the address and the code take the place of the buttons. */
+  const [byEmail, setByEmail] = useState(!!known?.email);
   const asked = useInvitePeek(known ? undefined : invited);
   const peek = known ? known.peek : asked;
   const social = async (provider: 'google' | 'apple') => {
@@ -1053,13 +1071,17 @@ export function SignIn({ onBack, invited, known }: {
   // A table that plays for chelitos doesn't take guests.
   const forChips = !!invited && !!peek && peek !== 'gone' && peek.stake > 0;
   return (
-    <div className={`screen ${invited ? 'signin-invited' : ''}`}>
-      <button className="link-btn back" onClick={onBack}>← {invited ? t.social.welcomeHome : t.back}</button>
+    <div className={`screen ${invited ? 'signin-invited' : ''} ${byEmail ? 'by-email' : ''}`}>
+      <button className="link-btn back" onClick={byEmail ? () => setByEmail(false) : onBack}>← {byEmail ? t.email.otherWays : invited ? t.social.welcomeHome : t.back}</button>
       <h1 className="logo small">Capicúa</h1>
       {invited ? <InviteWelcome invited={invited} peek={peek} /> : <h2 className="screen-title">{t.signInTitle}</h2>}
       {closed ? (
         <div className="menu">
           <button className="btn primary big-btn" onClick={onBack}>{t.social.welcomeHome}</button>
+        </div>
+      ) : byEmail ? (
+        <div className="menu">
+          <EmailCodeForm use="signin" start={known?.email} send={known?.send} check={known?.check} />
         </div>
       ) : (
         <div className="menu">
@@ -1070,6 +1092,7 @@ export function SignIn({ onBack, invited, known }: {
               <span>{t.apple}</span>
             </button>
           )}
+          {emailOn && <button className="btn ghost big-btn" onClick={() => { setError(false); setByEmail(true); }} disabled={busy}>{t.email.button}</button>}
           {!invited && (
             <button className="btn ghost big-btn" disabled>
               {t.whatsapp}
@@ -1079,7 +1102,7 @@ export function SignIn({ onBack, invited, known }: {
           {!forChips && <button className="btn ghost big-btn" onClick={guest} disabled={busy}>{t.guest}</button>}
           {error && <p className="error" role="alert">{t.authFailed}</p>}
           {/* The guest small print is about chip tables: no use to someone invited to a free one. */}
-          {!invited && <p className="fine">{t.guestNote}</p>}
+          {!invited && <p className="fine">{emailOn ? t.guestNoteEmail : t.guestNote}</p>}
         </div>
       )}
     </div>

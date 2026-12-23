@@ -1,0 +1,18 @@
+<!--
+  The email that carries the sign-in code ("Entrar con correo"). Supabase → Authentication → Emails → Templates:
+  paste this as the body of ALL THREE of
+    · Confirm sign up        (a new address signing in for the first time)
+    · Magic link             (an address that already has an account)
+    · Change email address   (a guest keeping their account with their email)
+  Subject for all three:  {{ .Token }} es tu código de Capicúa
+  It must show {{ .Token }} and no link: the player types the code where the game is open.
+  The code has 6 digits ("Email OTP length", = CODE_LENGTH in src/lib/emailSignIn.ts) and lasts 1 hour.
+-->
+<div style="font-family: Arial, Helvetica, sans-serif; max-width: 420px; margin: 0 auto; padding: 24px 20px; color: #2a2118;">
+  <p style="margin: 0 0 14px; font-size: 22px; font-weight: bold; color: #b5651d;">Capicúa</p>
+  <p style="margin: 0 0 6px; font-size: 16px;">Tu código para entrar:</p>
+  <p style="margin: 0 0 16px; font-size: 36px; font-weight: bold; letter-spacing: 6px;">{{ .Token }}</p>
+  <p style="margin: 0 0 18px; font-size: 14px; color: #6d5d49;">Escríbelo en el juego. Sirve una sola vez y vence en 1 hora.</p>
+  <p style="margin: 0; font-size: 12px; color: #8a7d6a;">Si no fuiste tú, ignora este correo: nadie entra sin el código.<br>
+  Your Capicúa sign-in code. If this wasn't you, ignore this email.</p>
+</div>

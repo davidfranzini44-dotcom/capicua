@@ -10,29 +10,45 @@ export const supabase = onlineEnabled ? createClient(url!, key!) : (null as neve
 
 export interface AuthProviders {
   apple: boolean;
+  /** Email sign-in is on in Supabase (whether the game offers it: lib/emailSignIn.ts). */
+  email: boolean;
 }
 
-const noAuthProviders: AuthProviders = { apple: false };
+const noAuthProviders: AuthProviders = { apple: false, email: false };
+
+async function askAuthProviders(): Promise<AuthProviders | null> {
+  try {
+    const response = await fetch(`${url}/auth/v1/settings`, { headers: { apikey: key! } });
+    if (!response.ok) return null;
+    const settings = await response.json() as { external?: { apple?: boolean; email?: boolean } };
+    return { apple: settings.external?.apple === true, email: settings.external?.email === true };
+  } catch {
+    return null;
+  }
+}
+
+let authProviders: Promise<AuthProviders | null> | null = null;
 
 /**
- * Social providers enabled in Supabase. This endpoint is public by design and lets
+ * Sign-in methods enabled in Supabase. This endpoint is public by design and lets
  * the sign-in screen avoid offering a provider before its credentials are ready.
+ * Asked once per visit (several screens want it); a failed try is asked again.
  */
 export async function getAuthProviders(): Promise<AuthProviders> {
   if (!onlineEnabled) return noAuthProviders;
-  try {
-    const response = await fetch(`${url}/auth/v1/settings`, { headers: { apikey: key! } });
-    if (!response.ok) return noAuthProviders;
-    const settings = await response.json() as { external?: { apple?: boolean } };
-    return { apple: settings.external?.apple === true };
-  } catch {
-    return noAuthProviders;
-  }
+  const asking = authProviders ??= askAuthProviders();
+  const answer = await asking;
+  if (!answer && authProviders === asking) authProviders = null;
+  return answer ?? noAuthProviders;
 }
 
 export function useAuthProviders() {
   const [providers, setProviders] = useState<AuthProviders>(noAuthProviders);
-  useEffect(() => { void getAuthProviders().then(setProviders); }, []);
+  useEffect(() => {
+    let on = true;
+    void getAuthProviders().then((p) => { if (on) setProviders(p); });
+    return () => { on = false; };
+  }, []);
   return providers;
 }
 

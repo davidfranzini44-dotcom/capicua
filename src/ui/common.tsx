@@ -2,6 +2,7 @@
 import { useState } from 'react';
 import { levelFromXp, levelTitle } from '../../supabase/functions/_shared/table.ts';
 import { errorText, useI18n } from '../i18n';
+import { useEmailSignIn } from '../lib/emailSignIn';
 import { ApiError, avatarSrc, type Profile } from '../lib/supabase';
 
 /**
@@ -20,6 +21,12 @@ export function Avatar({ name, url }: { name: string; url?: string | null }) {
 export function useErrorText() {
   const { t } = useI18n();
   return (e: unknown) => errorText(t, e instanceof ApiError ? e.code : 'server_error');
+}
+
+/** The button a guest taps to keep their account: straight to Google, or (with email sign-in on) a choice of the two. */
+export function useSaveAccountLabel() {
+  const { t } = useI18n();
+  return useEmailSignIn() ? t.saveAccount : t.linkGoogle;
 }
 
 export function ChipBalance({ profile }: { profile: Profile }) {

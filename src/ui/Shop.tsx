@@ -5,13 +5,14 @@ import { CHIP_PACKS, CHIPS } from '../../supabase/functions/_shared/table.ts';
 import { useI18n } from '../i18n';
 import { api, canClaimDaily, type Profile } from '../lib/supabase';
 import { navidadGift } from '../lib/navidadSfx';
-import { useErrorText } from './common';
+import { useErrorText, useSaveAccountLabel } from './common';
 
 const priceLabel = (cents: number) => `US$${(cents / 100).toFixed(2)}`;
 
 export function ShopTab({ profile, guest, onLinkGoogle }: { profile: Profile; guest: boolean; onLinkGoogle: () => void }) {
   const { t } = useI18n();
   const errText = useErrorText();
+  const saveLabel = useSaveAccountLabel();
   const [busy, setBusy] = useState<string | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
   const daily = canClaimDaily(profile);
@@ -47,7 +48,7 @@ export function ShopTab({ profile, guest, onLinkGoogle }: { profile: Profile; gu
         <section className="guest-card">
           <strong>👤 {t.guestBanner}</strong>
           <small>{t.shop.guest}</small>
-          <button className="btn primary" onClick={onLinkGoogle}>{t.linkGoogle}</button>
+          <button className="btn primary" onClick={onLinkGoogle}>{saveLabel}</button>
         </section>
       ) : (
         <div className="pack-grid">
