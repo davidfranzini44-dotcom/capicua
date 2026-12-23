@@ -438,16 +438,28 @@ export function InvitedStrip({ roomId, seated, linkHref }: {
   const { t } = useI18n();
   const standingText = useStandingText();
   const sender = useInviteSender(s, { roomId });
-  if (!s) return null;
-  const rows = s.sent.flatMap((inv) => {
+  const rows = !s ? [] : s.sent.flatMap((inv) => {
     if (inv.room_id !== roomId) return [];
     const friend = s.friends.find((f) => f.id === inv.to_user);
     const st = inviteStanding(inv, { here: seated.includes(inv.to_user), online: s.online.has(inv.to_user) });
     return friend && st && st !== 'here' ? [{ inv, friend, st }] : [];
   });
-  if (!rows.length) return null;
+  // The list sits under the table, behind the «Empezar» bar on a phone: whenever it has news
+  // (someone was invited, or answered) it comes into view, so the host reads it without scrolling.
+  const strip = useRef<HTMLElement>(null);
+  const news = rows.map((r) => `${r.inv.id}:${r.st}`).join('|');
+  useEffect(() => {
+    if (!news) return;
+    // A moment later: the screen may still be laying itself out (it was just opened).
+    const id = setTimeout(() => {
+      // Smooth while the host is looking; at once when the game is in the background (nothing animates there).
+      strip.current?.scrollIntoView?.({ block: 'nearest', behavior: document.hidden ? 'instant' : 'smooth' });
+    }, 350);
+    return () => clearTimeout(id);
+  }, [news]);
+  if (!s || !rows.length) return null;
   return (
-    <section className="invited-strip" aria-label={t.social.invitedTitle}>
+    <section className="invited-strip" aria-label={t.social.invitedTitle} ref={strip}>
       <h4>{t.social.invitedTitle}</h4>
       {rows.map(({ inv, friend, st }) => {
         const said = standingText(st);

@@ -374,7 +374,7 @@ html[data-look=patio] .inbox-decline { background: rgba(255,255,255,.12); }
 html[data-look=patio] .inbox-decline.worded { font: 800 .8rem/1 var(--p-num); padding-top: 2px; }
 
 /* At my table: who I invited and what each of them answered — a cream card like the rest of the patio. */
-html[data-look=patio] .invited-strip { padding: 8px 12px 6px; border: 0; border-radius: 16px; background: var(--p-iv-bg); color: var(--p-ink); box-shadow: 0 4px 0 var(--p-ivE), inset 0 2px 0 #fff, var(--p-castS); }
+html[data-look=patio] .invited-strip { scroll-margin-bottom: 84px; padding: 8px 12px 6px; border: 0; border-radius: 16px; background: var(--p-iv-bg); color: var(--p-ink); box-shadow: 0 4px 0 var(--p-ivE), inset 0 2px 0 #fff, var(--p-castS); }
 html[data-look=patio] .invited-strip h4 { color: var(--p-soft); font: 800 .78rem/1 var(--p-num); letter-spacing: .06em; padding-top: 2px; }
 html[data-look=patio] .invited-strip .friend-row { border-bottom-color: rgba(42,33,24,.12); }
 html[data-look=patio] .invited-strip .friend-main b { font: 800 1rem/1.1 var(--p-label); color: var(--p-ink); }
