@@ -108,6 +108,25 @@ export async function enablePush(lang: string): Promise<PushState> {
   return 'on';
 }
 
+/** The player turned notifications off on this device on purpose (so they are never switched back on by themselves). */
+const OFF_KEY = 'capicua.push.off';
+const choseOff = () => { try { return localStorage.getItem(OFF_KEY) === '1'; } catch { return false; } };
+function rememberOff(off: boolean) {
+  try {
+    if (off) localStorage.setItem(OFF_KEY, '1');
+    else localStorage.removeItem(OFF_KEY);
+  } catch { /* private mode: nothing to remember */ }
+}
+
+/**
+ * Switch this device back on without asking? Yes when the browser already has the player's
+ * permission but holds no subscription — how a phone ends up after signing out and in again
+ * (signing out drops the subscription), or after the browser threw its subscription away —
+ * unless the player turned notifications off here. No tap is needed: the permission is there.
+ */
+export const shouldRestorePush = (state: PushState, permission: string | undefined, turnedOff: boolean) =>
+  state === 'off' && permission === 'granted' && !turnedOff;
+
 export async function disablePush(): Promise<PushState> {
   const reg = await within(navigator.serviceWorker.getRegistration(), PUSH_SETUP_TIMEOUT_MS);
   const sub = reg ? await within(reg.pushManager.getSubscription(), PUSH_SETUP_TIMEOUT_MS) : null;
@@ -135,11 +154,17 @@ export function usePush(uid: string | undefined, lang: string) {
   useEffect(() => {
     if (!uid || !onlineEnabled) return;
     let alive = true;
-    pushState().catch(() => 'off' as const).then(async (s) => {
+    pushState().catch(() => 'off' as const).then(async (found) => {
+      if (!alive) return;
+      let s = found;
+      const permission = typeof Notification === 'undefined' ? undefined : Notification.permission;
+      const restore = shouldRestorePush(s, permission, choseOff());
+      // Permission given, subscription gone: put it back quietly instead of asking the player again.
+      if (restore) s = await enablePush(lang).catch(() => 'off' as const);
       if (!alive) return;
       setState(s);
       setReady(true);
-      if (s === 'on') {
+      if (s === 'on' && !restore) {
         const sub = await (await navigator.serviceWorker.getRegistration())?.pushManager.getSubscription();
         if (sub) save(sub, lang).catch(() => {});
       }
@@ -161,6 +186,8 @@ export function usePush(uid: string | undefined, lang: string) {
     setIssue(null);
     try {
       const next = state === 'on' ? await disablePush() : await enablePush(lang);
+      // Their own choice sticks: off stays off until they turn it on again.
+      rememberOff(state === 'on' && next === 'off');
       setState(next);
       if (state !== 'on' && next === 'off') setIssue('dismissed');
     } catch {

@@ -58,6 +58,20 @@ type Payload =
 
 interface Message { title: string; body: string; url: string; tag: string; ttl: number }
 
+/**
+ * The `Topic` header for a notification's tag: with it, a push service swaps a notification it hasn't
+ * delivered yet for a newer one of the same kind. It may hold at most 32 characters from A-Z a-z 0-9
+ * - _ (RFC 8030 §5.4; Apple documents a 400 BadWebPushTopic for anything else), and a private message's
+ * tag is `message-<sender id>`: 44. A longer tag keeps its first letter and the end of the id, so it
+ * is still one topic per sender. The phone keeps getting the full tag.
+ */
+export function pushTopic(tag: string): string | undefined {
+  const safe = tag.replace(/[^A-Za-z0-9_-]/g, '');
+  if (safe.length <= 32) return safe || undefined;
+  const compact = safe.replace(/[-_]/g, '');
+  return compact.length <= 32 ? compact : compact[0] + compact.slice(-31);
+}
+
 const MODES: Record<string, { es: string; en: string }> = {
   '1v1': { es: '1 vs 1', en: '1 vs 1' },
   '2v2': { es: '2 vs 2', en: '2 vs 2' },
@@ -186,7 +200,7 @@ export async function handle(req: Request): Promise<Response> {
       if (!msg) return;
       try {
         await app.subscribe({ endpoint: d.endpoint, keys: { p256dh: d.p256dh, auth: d.auth } })
-          .pushTextMessage(JSON.stringify({ ...msg, icon: '/icons/icon-192.png' }), { ttl: msg.ttl, urgency: webpush.Urgency.High, topic: msg.tag });
+          .pushTextMessage(JSON.stringify({ ...msg, icon: '/icons/icon-192.png' }), { ttl: msg.ttl, urgency: webpush.Urgency.High, topic: pushTopic(msg.tag) });
         sent++;
       } catch (e) {
         const status = e instanceof webpush.PushMessageError ? e.response.status : 0;
