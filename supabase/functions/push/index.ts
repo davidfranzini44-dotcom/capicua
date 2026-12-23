@@ -29,7 +29,7 @@ let server: Promise<webpush.ApplicationServer> | null = null;
 /** The app's push identity: made once, kept in app_secrets, shared by every copy of this function. */
 function appServer(sql: postgres.Sql) {
   server ??= (async () => {
-    let [row] = await sql`select value from app_secrets where key = 'vapid_keys'`;
+    let [row] = await sql`select value from app_secrets where key = ${'vapid_keys'}`;
     if (!row) {
       const fresh = await webpush.generateVapidKeys({ extractable: true });
       const probe = await webpush.ApplicationServer.new({ contactInformation: SITE, vapidKeys: fresh });
@@ -37,7 +37,7 @@ function appServer(sql: postgres.Sql) {
       const pub = b64url(await probe.getVapidPublicKeyRaw());
       // Another copy may be doing the same right now: the first one in wins, everyone re-reads.
       await sql`insert into app_secrets (key, value) values ('vapid_keys', ${jwk}), ('vapid_public', ${pub}) on conflict (key) do nothing`;
-      [row] = await sql`select value from app_secrets where key = 'vapid_keys'`;
+      [row] = await sql`select value from app_secrets where key = ${'vapid_keys'}`;
     }
     const vapidKeys = await webpush.importVapidKeys(JSON.parse(row.value), { extractable: false });
     return await webpush.ApplicationServer.new({ contactInformation: SITE, vapidKeys });
@@ -182,11 +182,11 @@ export async function handle(req: Request): Promise<Response> {
     const sql = await db();
     if (req.method === 'GET' || new URL(req.url).searchParams.get('action') === 'init') {
       await appServer(sql);
-      const [row] = await sql`select value from app_secrets where key = 'vapid_public'`;
+      const [row] = await sql`select value from app_secrets where key = ${'vapid_public'}`;
       return json({ publicKey: row?.value ?? null });
     }
 
-    const [hook] = await sql`select value from app_secrets where key = 'push_hook'`;
+    const [hook] = await sql`select value from app_secrets where key = ${'push_hook'}`;
     if (!hook || req.headers.get('x-push-hook') !== hook.value) return json({ error: 'forbidden' }, 403);
     const { user, payload } = (await req.json()) as { user: string; payload: Payload };
     const devices = await sql<{ endpoint: string; p256dh: string; auth: string; lang: 'es' | 'en' }[]>`

@@ -3,8 +3,8 @@
 
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import { clientIp } from '../_shared/fairplay.ts';
-import { cronTick, handlers, HttpError, peekInvite, ready, recordNetwork } from './handlers.ts';
-import { resetDb } from './db.ts';
+import { cronTick, forgetDb, handlers, HttpError, peekInvite, ready, recordNetwork } from './handlers.ts';
+import { connectionLost, resetDb } from './db.ts';
 
 const cors = {
   'Access-Control-Allow-Origin': '*',
@@ -30,6 +30,12 @@ const withDeadline = <T>(work: Promise<T>): Promise<T> =>
     const id = setTimeout(() => reject(new Deadline()), DEADLINE_MS);
     work.then((v) => { clearTimeout(id); resolve(v); }, (e) => { clearTimeout(id); reject(e); });
   });
+
+/** A request got stuck: throw this copy's connection away, and make the next request take a new one. */
+function dropConnection() {
+  resetDb();
+  forgetDb();
+}
 
 /** One line per failed or slow request, so the next "it wasn't working" can be traced to an action. */
 function logRequest(action: string, status: number, started: number, uid: string, code?: string) {
@@ -64,7 +70,7 @@ Deno.serve(async (req) => {
       try {
         return json(await withDeadline((async () => { await ready(); return await peekInvite(body); })()));
       } catch (e) {
-        if (e instanceof Deadline) { resetDb(); return json({ error: 'busy' }, 503); }
+        if (e instanceof Deadline) { dropConnection(); return json({ error: 'busy' }, 503); }
         throw e;
       }
     }
@@ -84,7 +90,7 @@ Deno.serve(async (req) => {
       return json(result);
     } catch (e) {
       if (e instanceof Deadline) {
-        resetDb();
+        dropConnection();
         logRequest(action, 503, started, uid, 'deadline');
         return json({ error: 'busy' }, 503);
       }
@@ -92,12 +98,19 @@ Deno.serve(async (req) => {
         logRequest(action, e.status, started, uid, e.code);
         return json({ error: e.code }, e.status);
       }
+      // The connection went away under this request (another request's deadline dropped it, or the
+      // pooler closed it): nothing is wrong with what the player asked — "busy, try again".
+      if (connectionLost(e)) {
+        logRequest(action, 503, started, uid, 'connection_lost');
+        return json({ error: 'busy' }, 503);
+      }
       console.error(action, e);
       logRequest(action, 500, started, uid, 'server_error');
       return json({ error: 'server_error' }, 500);
     }
   } catch (e) {
     if (e instanceof HttpError) return json({ error: e.code }, e.status);
+    if (connectionLost(e)) return json({ error: 'busy' }, 503);
     console.error(e);
     return json({ error: 'server_error' }, 500);
   }

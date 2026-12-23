@@ -32,11 +32,35 @@ import { ADULT_AGE, ageOn, cleanPhone, docLast4, readDecision } from '../_shared
 import { db } from './db.ts';
 import { createCheckout, ShopError } from './purchases.ts';
 
+/**
+ * This copy's database connection. Outside a transaction (`sql.begin`) every statement
+ * needs at least one ${value}: see db.ts for why — tests/dbStatements.test.ts checks it.
+ */
 export let sql: postgres.Sql;
-/** index.ts awaits this before running any action. */
-export async function ready() {
-  if ((sql as postgres.Sql | undefined) !== undefined) return;
+let starting: Promise<void> | null = null;
+let clockTold = false;
+/**
+ * index.ts awaits this before running any action. Requests that arrive together
+ * (opening the game sends three at once) share one start-up.
+ */
+export function ready(): Promise<void> {
+  starting ??= start().catch((e) => {
+    starting = null;
+    throw e;
+  });
+  return starting;
+}
+/**
+ * index.ts threw this copy's connection away (resetDb): the next request takes the new one.
+ * Without this the copy kept the closed connection and answered every request with an error
+ * until it was recycled.
+ */
+export function forgetDb() {
+  starting = null;
+}
+async function start() {
   sql = await db();
+  if (clockTold) return;
   // The tournament clock (pg_cron) calls this function back: tell it where. Its gateway
   // wants a JWT: the anon key is one on older projects; on the new API keys it's an
   // sb_publishable_… key and the clock uses the 'anon_jwt' row set by hand instead.
@@ -49,6 +73,7 @@ export async function ready() {
       on conflict (key) do update set value = excluded.value where app_secrets.value <> excluded.value`
       .catch((e) => console.error('remember clock target', e));
   }
+  clockTold = true;
 }
 type Tx = postgres.TransactionSql;
 
@@ -188,7 +213,7 @@ let netPepper: string | undefined;
 export async function recordNetwork(uid: string, ip: string | null) {
   const network = networkOf(ip);
   if (!network) return;
-  netPepper ??= (await sql`select value from app_secrets where key = 'net_pepper'`)[0]?.value ?? '';
+  netPepper ??= (await sql`select value from app_secrets where key = ${'net_pepper'}`)[0]?.value ?? '';
   const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`${netPepper}|${network}`));
   const net = [...new Uint8Array(digest).slice(0, 8)].map((b) => b.toString(16).padStart(2, '0')).join('');
   await sql`
@@ -265,7 +290,7 @@ async function freeUp(tx: Tx, uid: string, switchTable: SwitchTable, target?: st
     if (room.phase === 'finished' && seats.some((s) => s.user_id === uid)) await leaveCustom(tx, room, seats, uid);
   }
   // Tables whose game ended hours ago and nobody closed.
-  await tx`delete from rooms where kind <> 'tournament' and phase = 'finished' and updated_at < now() - interval '6 hours'`;
+  await tx`delete from rooms where kind <> 'tournament' and phase = ${'finished'} and updated_at < now() - interval '6 hours'`;
 }
 
 /** The table stopped taking people (it started, filled up or closed): its open invites stop showing right away. */
@@ -512,7 +537,7 @@ async function startGame(tx: Tx, room: RoomDb, seats: SeatRow[]) {
 async function pickSponsor(tx: Tx, room: RoomDb): Promise<string | null> {
   const live = await tx`
     select id, weight, salas, custom, tournaments, tournament_codes, paused, starts_at, ends_at, max_views, views_used from sponsors
-    where not paused and starts_at <= now() and (ends_at is null or ends_at > now())
+    where paused = ${false} and starts_at <= now() and (ends_at is null or ends_at > now())
       and (max_views is null or views_used < max_views)`;
   if (!live.length) return null;
   const [t] = room.tournament_id ? await tx`select code from tournaments where id = ${room.tournament_id}` : [];
@@ -1790,7 +1815,7 @@ export const handlers = {
         t.visibility, t.official, t.featured, t.prize::int as prize, t.announced_at, t.real_prize
       from tournaments t join profiles h on h.id = t.host
       order by (t.phase = 'lobby') desc, (t.phase = 'playing') desc, t.created_at desc
-      limit 60`;
+      limit ${60}`;
   },
 
   /** Admin: show a public tournament on the home screen (while it takes sign-ups), or take it off. */
@@ -1933,7 +1958,7 @@ export const handlers = {
       from prize_claims c join tournaments t on t.id = c.tournament_id join profiles p on p.id = c.user_id
       order by case c.status when 'verified' then 0 when 'verifying' then 1 when 'pending' then 2 when 'rejected' then 3
         when 'paid' then 4 else 5 end, c.created_at desc
-      limit 100`;
+      limit ${100}`;
   },
 
   /** Admin: the prize was delivered (outside the app); a note such as the transfer reference. */
@@ -2011,7 +2036,7 @@ export const handlers = {
         (select coalesce(sum(amount) filter (where status in ('won', 'lost')), 0) - coalesce(sum(payout), 0) from side_bets)::bigint as house_side_bets,
         (select coalesce(sum(amount_cents), 0) from purchases where status = 'paid')::bigint as revenue_cents,
         (select coalesce(sum(amount_cents), 0) from purchases where status = 'paid' and paid_at >= current_date)::bigint as revenue_today_cents,
-        (select count(*) from chip_ledger where reason = 'chest' and created_at >= current_date)::int as chests_today`;
+        (select count(*) from chip_ledger where reason = ${'chest'} and created_at >= current_date)::int as chests_today`;
     return Object.fromEntries(Object.entries(s).map(([k, v]) => [k, Number(v)]));
   },
 
@@ -2074,7 +2099,7 @@ export const handlers = {
       where r.status = 'open'
       group by r.reported, p.display_name, p.banned_until
       order by reporters_7d desc, reports desc, last_at desc
-      limit 50`;
+      limit ${50}`;
     const pairs = await sql<PairStats[]>`
       with g as (
         select id, kind, mode, stake, (public_state->>'winner')::int as winner
@@ -2101,7 +2126,7 @@ export const handlers = {
       )
       select s.*, x.display_name as name1, y.display_name as name2,
              exists (select 1 from friendships f where f.user_a = least(s.u1, s.u2) and f.user_b = greatest(s.u1, s.u2)) as friends,
-             same_network(s.u1, s.u2, 30) as same_net
+             same_network(s.u1, s.u2, ${30}) as same_net
       from stats s join profiles x on x.id = s.u1 join profiles y on y.id = s.u2`;
     const suspects = pairs
       .map((p) => {
@@ -2131,7 +2156,7 @@ export const handlers = {
       where t.created_at > now() - interval '7 days'
       group by t.user_id, p.display_name
       order by count(*) filter (where t.kind = 'screenshot') * 3 + count(*) filter (where t.kind = 'left') desc
-      limit 30`;
+      limit ${30}`;
     return { reports, suspects, leavers };
   },
 
@@ -2238,7 +2263,7 @@ export const handlers = {
                filter (where s.seat is not null), '[]') as seats
       from rooms r left join room_seats s on s.room_id = r.id
       where r.phase <> 'finished'
-      group by r.id order by r.created_at desc limit 100`;
+      group by r.id order by r.created_at desc limit ${100}`;
   },
 
   /**
@@ -2268,7 +2293,8 @@ export const handlers = {
                count(*) filter (where created_at > now() - interval '7 days') as taps_7d
         from sponsor_taps where sponsor_id = s.id
       ) k on true
-      order by s.paused, s.created_at desc`;
+      order by s.paused, s.created_at desc
+      limit ${500}`;
   },
 
   /** Create or change a sponsor (the logo is already uploaded to the `sponsors` bucket). */
@@ -2339,7 +2365,7 @@ export const handlers = {
     return await sql`
       select pu.pack, pu.chips, pu.amount_cents, pu.status, pu.created_at, pu.paid_at, p.display_name, u.email
       from purchases pu join profiles p on p.id = pu.user_id join auth.users u on u.id = pu.user_id
-      order by pu.created_at desc limit 100`;
+      order by pu.created_at desc limit ${100}`;
   },
 
   // --- voice ---
@@ -2680,11 +2706,11 @@ export async function peekInvite({ code }: { code?: unknown }) {
 
 /** The server clock's call (pg_cron → pg_net, with the secret from app_secrets): every tournament that might have something due. */
 export async function cronTick(hook: string) {
-  const [row] = await sql`select value from app_secrets where key = 'cron_hook'`;
+  const [row] = await sql`select value from app_secrets where key = ${'cron_hook'}`;
   if (!row || hook !== row.value) throw new HttpError(403, 'forbidden');
   const list = await sql`
     select id from tournaments
-    where phase = 'playing' or (phase = 'lobby' and starts_at < now() + interval '16 minutes')`;
+    where phase = ${'playing'} or (phase = 'lobby' and starts_at < now() + interval '16 minutes')`;
   for (const { id } of list) await tickTournament(id).catch((e) => console.error('cron tick', id, e));
   return { ok: true, tournaments: list.length };
 }

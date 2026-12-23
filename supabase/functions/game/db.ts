@@ -6,6 +6,24 @@
 // through Supabase's transaction pooler lets every copy share a small pool of
 // real connections; the direct address is only a fallback.
 
+//
+// THE RULE THAT COMES WITH THE POOLER — every statement outside a transaction
+// (`sql.begin`) carries at least one ${value}:
+//
+//     await sql`select value from app_secrets where key = ${'net_pepper'}`   // yes
+//     await sql`select value from app_secrets where key = 'net_pepper'`      // NO
+//
+// Why: a statement with no values is sent in one piece, and postgres.js then
+// sends the next waiting statement right behind it without waiting for the
+// answer. The pooler gives the database connection back at the first answer,
+// so the second statement's reply never arrives: that request hangs until the
+// 20 s deadline, the connection is dropped and every request on this copy
+// fails. It happened whenever the game was opened on a copy that had just
+// started (three requests at once, one of them reading 'net_pepper'): found
+// 2026-12-22. A statement WITH a value waits for its answer before anything
+// else is sent, and inside a transaction the pooler keeps the connection, so
+// both are safe. tests/dbStatements.test.ts fails if a statement breaks this.
+
 import postgres from 'npm:postgres@3.4.5';
 
 const DIRECT = Deno.env.get('SUPABASE_DB_URL')!;
@@ -33,7 +51,7 @@ async function connect(): Promise<postgres.Sql> {
   for (const url of [...poolerUrls(DIRECT), DIRECT]) {
     const sql = postgres(url, OPTIONS);
     try {
-      await sql`select 1`;
+      await sql`select ${1}::int`;
       console.log('db connected via', hostOf(url));
       return sql;
     } catch (e) {
@@ -54,6 +72,12 @@ export function resetDb() {
   const old = pending;
   pending = null;
   old?.then((sql) => sql.end({ timeout: 0 })).catch(() => {});
+}
+
+/** The connection closed under a statement (dropped by resetDb, or by the pooler): the request can simply be tried again. */
+export function connectionLost(e: unknown): boolean {
+  const code = String((e as { code?: unknown } | null)?.code ?? '');
+  return ['CONNECTION_DESTROYED', 'CONNECTION_ENDED', 'CONNECTION_CLOSED', 'CONNECT_TIMEOUT'].includes(code);
 }
 
 /** This copy's shared connection, opened on first use. */
