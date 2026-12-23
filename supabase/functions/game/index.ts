@@ -3,7 +3,7 @@
 
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import { clientIp } from '../_shared/fairplay.ts';
-import { cronTick, handlers, HttpError, ready, recordNetwork } from './handlers.ts';
+import { cronTick, handlers, HttpError, peekInvite, ready, recordNetwork } from './handlers.ts';
 import { resetDb } from './db.ts';
 
 const cors = {
@@ -57,9 +57,18 @@ Deno.serve(async (req) => {
       await ready();
       return json(await cronTick(hook));
     }
-    const uid = await userId(req);
-    const body = await req.json();
+    const body = await req.json().catch(() => ({}));
     const action = String(body?.action ?? '');
+    // The one thing a visitor without an account may ask: what an invite link leads to.
+    if (action === 'invite_peek') {
+      try {
+        return json(await withDeadline((async () => { await ready(); return await peekInvite(body); })()));
+      } catch (e) {
+        if (e instanceof Deadline) { resetDb(); return json({ error: 'busy' }, 503); }
+        throw e;
+      }
+    }
+    const uid = await userId(req);
     const handler = handlers[action as keyof typeof handlers];
     if (!handler) throw new HttpError(400, 'unknown_action');
     const started = Date.now();

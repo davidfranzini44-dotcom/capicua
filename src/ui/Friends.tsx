@@ -6,7 +6,7 @@ import { useI18n } from '../i18n';
 import { api, ApiError, type Profile } from '../lib/supabase';
 import { getShowLastSeen, setShowLastSeen } from '../lib/presence';
 import type { Push } from '../lib/push';
-import { inviteKey, useSocial, type Friend, type Invite, type InviteTarget, type Social } from '../lib/social';
+import { inviteKey, inviteStanding, useSocial, type Friend, type Invite, type InviteStanding, type InviteTarget, type Social } from '../lib/social';
 import { useSeat, type MyTable } from '../lib/seating';
 import { playSfx } from '../lib/sfx';
 import { usePlayerStats, type PlayerStats } from '../lib/useRoom';
@@ -261,8 +261,12 @@ export function LastSeenRow() {
  * never leaves me sitting alone at a table I can't see. Still waiting at a table of my own
  * (`myTable`)? The first choice is to bring them there.
  */
-export function QuickInviteSheet({ friend, myTable, onClose, onRoom, onCustom }: {
-  friend: Friend; myTable?: MyTable | null; onClose: () => void; onRoom: (roomId: string) => void; onCustom: (friendId: string) => void;
+export function QuickInviteSheet({ friend, myTable, onClose, onRoom, onCustom, onShareGame }: {
+  /** The friend to invite. Without one (the «Invitar» button on Inicio): just open my table — inviting happens there. */
+  friend?: Friend | null;
+  myTable?: MyTable | null; onClose: () => void; onRoom: (roomId: string) => void; onCustom: (friendId?: string) => void;
+  /** Without a friend: the old "share the game's address" stays as the last, quiet option. */
+  onShareGame?: () => void;
 }) {
   const s = useSocial();
   const seat = useSeat();
@@ -287,24 +291,25 @@ export function QuickInviteSheet({ friend, myTable, onClose, onRoom, onCustom }:
       settings: mode === 'arcade'
         ? { ruleset: 'arcade', turnSeconds: 25, visibility: 'private' }
         : { mode, stake: 0, target: 100, turnSeconds: 25, visibility: 'private' },
-      invite: friend.id,
+      ...(friend ? { invite: friend.id } : {}),
     });
     return r?.roomId ?? null;
   });
   const mine = myTable && myTable.kind === 'custom' && myTable.phase === 'lobby' ? myTable : null;
   const toMine = () => run(async () => {
-    await s.invite(friend.id, { roomId: mine!.roomId });
+    if (friend) await s.invite(friend.id, { roomId: mine!.roomId });
     return mine!.roomId;
   });
   return (
     <Sheet onClose={onClose} className="quick-invite">
-      <h2>{t.social.inviteTitle} {friend.name}</h2>
-      <p className="fine">{t.social.quickSub}</p>
-      {mine && <button className="btn primary wide to-my-table" disabled={busy} onClick={toMine}>👥 {t.social.toMyTable} {mine.code}</button>}
+      <h2>{friend ? `${t.social.inviteTitle} ${friend.name}` : t.social.playWithTitle}</h2>
+      <p className="fine">{friend ? t.social.quickSub : t.social.playWithSub}</p>
+      {mine && <button className="btn primary wide to-my-table" disabled={busy} onClick={toMine}>👥 {friend ? t.social.toMyTable : t.social.goToMyTable} {mine.code}</button>}
       <button className="btn primary wide" disabled={busy} onClick={() => start('1v1')}>🤝 {t.modes['1v1'].name} · {t.free}</button>
       <button className="btn primary wide" disabled={busy} onClick={() => start('2v2')}>🤝 {t.modes['2v2'].name} · {t.free}</button>
       <button className="btn primary wide arcade-invite" disabled={busy} onClick={() => start('arcade')}>⚡ {t.arcade.name} · {t.free}</button>
-      <button className="btn ghost wide" disabled={busy} onClick={() => onCustom(friend.id)}>⚙️ {t.social.customTable}</button>
+      <button className="btn ghost wide" disabled={busy} onClick={() => onCustom(friend?.id)}>⚙️ {t.social.customTable}</button>
+      {!friend && onShareGame && <button className="link-btn share-game" disabled={busy} onClick={onShareGame}>{t.social.shareGame}</button>}
       {error && <p className="error">{error}</p>}
     </Sheet>
   );
@@ -312,6 +317,57 @@ export function QuickInviteSheet({ friend, myTable, onClose, onRoom, onCustom }:
 
 /** How long "Invitado ✓" stands alone after a tap before «Reinvitar» shows (the server ignores a resend sooner than 15 s). */
 const RESEND_AFTER_MS = 16_000;
+
+/** What the sender reads for each standing, and whether it's good news, bad news or neither. */
+function useStandingText() {
+  const { t } = useI18n();
+  return (st: InviteStanding): { text: string; tone: '' | 'ok' | 'no' } => {
+    switch (st) {
+      case 'here': return { text: `${t.social.atMyTable} ✓`, tone: 'ok' };
+      case 'waiting': return { text: t.social.onScreen, tone: '' };
+      case 'notified': return { text: t.social.notified, tone: '' };
+      case 'unreached': return { text: t.social.unreached, tone: 'no' };
+      case 'declined': return { text: t.social.cantNow, tone: 'no' };
+      case 'noAnswer': return { text: t.social.noAnswer, tone: 'no' };
+      case 'left': return { text: t.social.gotUp, tone: 'no' };
+    }
+  };
+}
+
+/** Sending (and re-sending) invites to one table or tournament, shared by the list at the table and the sheet. */
+function useInviteSender(s: Social | null, target: InviteTarget) {
+  const errText = useErrorText();
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+  /** When I tapped invite for each friend here (this phone's clock, only compared with itself). */
+  const [tapped, setTapped] = useState<Map<string, number>>(new Map());
+  const [, setTick] = useState(0);
+  // Standings change with the clock (an invite runs out, «Reinvitar» comes back): look again every few seconds.
+  useEffect(() => {
+    const id = setInterval(() => setTick((n) => n + 1), 2000);
+    return () => clearInterval(id);
+  }, []);
+  const sameTarget = (i: Invite) => ('roomId' in target ? i.room_id === target.roomId : i.tournament_id === target.tournamentId);
+  const send = async (id: string) => {
+    if (!s) return;
+    setBusy(id);
+    setError(null);
+    try {
+      await s.invite(id, target);
+      setTapped((m) => new Map(m).set(id, Date.now()));
+    } catch (e) {
+      setError(errText(e));
+    } finally {
+      setBusy(null);
+    }
+  };
+  return {
+    error, busy, send,
+    inviteOf: (id: string) => s?.sent.find((i) => i.to_user === id && sameTarget(i)),
+    /** Just tapped: the server won't send another one yet, so there's nothing to offer. */
+    justSent: (id: string) => Date.now() - (tapped.get(id) ?? 0) < RESEND_AFTER_MS,
+  };
+}
 
 /**
  * From a table or tournament lobby: pick friends to invite. Each row says where that invite
@@ -325,50 +381,23 @@ export function InviteFriendsSheet({ target, seated, onClose }: {
 }) {
   const s = useSocial();
   const { t } = useI18n();
-  const errText = useErrorText();
   const whereText = useWhereText();
-  const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState<string | null>(null);
-  /** When I tapped invite for each friend on this sheet (this phone's clock, only compared with itself). */
-  const [tapped, setTapped] = useState<Map<string, number>>(new Map());
-  const [, setTick] = useState(0);
-  useEffect(() => {
-    if (!tapped.size) return;
-    const id = setInterval(() => setTick((n) => n + 1), 2000);
-    return () => clearInterval(id);
-  }, [tapped]);
+  const standingText = useStandingText();
+  const sender = useInviteSender(s, target);
   if (!s) return null;
   const friends = sorted(s, s.friends.filter((f) => f.state === 'friend'));
-  const sameTarget = (i: Invite) => ('roomId' in target ? i.room_id === target.roomId : i.tournament_id === target.tournamentId);
-  const inviteOf = (id: string) => s.sent.find((i) => i.to_user === id && sameTarget(i));
-  const send = async (id: string) => {
-    setBusy(id);
-    setError(null);
-    try {
-      await s.invite(id, target);
-      setTapped((m) => new Map(m).set(id, Date.now()));
-    } catch (e) {
-      setError(errText(e));
-    } finally {
-      setBusy(null);
-    }
-  };
   return (
     <Sheet onClose={onClose} className="invite-friends">
       <h2>👥 {t.social.inviteFriends}</h2>
       {friends.length === 0 && <p className="fine">{t.social.noFriendsYet}</p>}
       <div className="friend-list">
         {friends.map((f) => {
-          const inv = inviteOf(f.id);
           const here = !!seated?.includes(f.id);
-          const justSent = Date.now() - (tapped.get(f.id) ?? 0) < RESEND_AFTER_MS;
-          const expired = inv?.status === 'sent' && new Date(inv.expires_at).getTime() <= Date.now();
-          const state = here ? <span className="invite-state ok">{t.social.atMyTable} ✓</span>
-            : justSent ? <span className="invite-state">{t.social.invited} ✓</span>
-            : inv?.status === 'accepted' ? <span className="invite-state ok">{t.social.coming}</span>
-            : inv?.status === 'declined' ? <span className="invite-state no">{t.social.cantNow}</span>
-            : expired ? <span className="invite-state no">{t.social.noAnswer}</span>
-            : inv?.status === 'sent' ? <span className="invite-state">{t.social.invited} ✓</span>
+          const justSent = sender.justSent(f.id);
+          const st = inviteStanding(sender.inviteOf(f.id), { here, online: s.online.has(f.id) });
+          const said = st ? standingText(st) : null;
+          const state = justSent && !here ? <span className="invite-state">{t.social.invited} ✓</span>
+            : said ? <span className={`invite-state ${said.tone}`}>{said.text}</span>
             : null;
           return (
             <div key={f.id} className={`friend-row ${s.online.has(f.id) ? 'is-online' : ''}`}>
@@ -377,7 +406,7 @@ export function InviteFriendsSheet({ target, seated, onClose }: {
               <span className="invite-cell">
                 {state}
                 {!here && !justSent && (
-                  <button className={`btn ${state ? 'ghost' : 'primary'} small`} disabled={busy === f.id} onClick={() => send(f.id)}>
+                  <button className={`btn ${state ? 'ghost' : 'primary'} small`} disabled={sender.busy === f.id} onClick={() => sender.send(f.id)}>
                     {state ? t.social.inviteAgain : t.social.invite}
                   </button>
                 )}
@@ -386,9 +415,62 @@ export function InviteFriendsSheet({ target, seated, onClose }: {
           );
         })}
       </div>
-      {error && <p className="error">{error}</p>}
+      {sender.error && <p className="error">{sender.error}</p>}
       <p className="fine">{t.social.inviteHint}</p>
     </Sheet>
+  );
+}
+
+/**
+ * At my table, in plain sight: who I invited and where each invite stands, so nobody waits at an
+ * empty table wondering. Every row has its next step — ask again, or (when the invite can't reach
+ * a friend whose game is closed and has no notifications) send the table's link instead.
+ * Friends who already sat down are on the chairs, not here.
+ */
+export function InvitedStrip({ roomId, seated, linkHref }: {
+  roomId: string;
+  /** Who is sitting at this table (user ids). */
+  seated: string[];
+  /** The WhatsApp link that carries this table's address. */
+  linkHref: string;
+}) {
+  const s = useSocial();
+  const { t } = useI18n();
+  const standingText = useStandingText();
+  const sender = useInviteSender(s, { roomId });
+  if (!s) return null;
+  const rows = s.sent.flatMap((inv) => {
+    if (inv.room_id !== roomId) return [];
+    const friend = s.friends.find((f) => f.id === inv.to_user);
+    const st = inviteStanding(inv, { here: seated.includes(inv.to_user), online: s.online.has(inv.to_user) });
+    return friend && st && st !== 'here' ? [{ inv, friend, st }] : [];
+  });
+  if (!rows.length) return null;
+  return (
+    <section className="invited-strip" aria-label={t.social.invitedTitle}>
+      <h4>{t.social.invitedTitle}</h4>
+      {rows.map(({ inv, friend, st }) => {
+        const said = standingText(st);
+        const justSent = sender.justSent(friend.id);
+        return (
+          <div key={inv.id} className={`friend-row invited-row ${st}`}>
+            <FriendFace f={friend} s={s} />
+            <span className="friend-main">
+              <b>{friend.name}</b>
+              <small className={`invite-state ${justSent ? '' : said.tone}`}>{justSent ? `${t.social.invited} ✓` : said.text}</small>
+            </span>
+            <span className="invite-cell">
+              {st === 'unreached' && <a className="btn wa small" href={linkHref} target="_blank" rel="noreferrer">{t.social.sendLink}</a>}
+              {st !== 'unreached' && !justSent && (
+                <button className="btn ghost small" disabled={sender.busy === friend.id} onClick={() => sender.send(friend.id)}>{t.social.inviteAgain}</button>
+              )}
+            </span>
+          </div>
+        );
+      })}
+      {rows.some((r) => r.st === 'unreached') && <p className="fine invited-hint">{t.social.linkHint}</p>}
+      {sender.error && <p className="error">{sender.error}</p>}
+    </section>
   );
 }
 
@@ -528,7 +610,7 @@ export function InviteToast({ onRoom, onTournament, join = joinInvitedRoom, comp
           ) : (
             <div className="p-invite-actions">
               <button className="btn primary big" disabled={busy} onClick={() => accept()}>{t.social.join}</button>
-              <button className="link-btn" disabled={busy} onClick={() => { s.answer(inv, false).catch(() => {}); }}>{t.social.notNow}</button>
+              <button className="btn ghost decline" disabled={busy} onClick={() => { s.answer(inv, false).catch(() => {}); }}>{t.social.decline}</button>
             </div>
           )}
         </div>
@@ -554,7 +636,7 @@ export function InviteToast({ onRoom, onTournament, join = joinInvitedRoom, comp
         ) : (
           <>
             <button className="btn primary small" disabled={busy} onClick={() => accept()}>{t.social.join}</button>
-            <button className="btn ghost small" disabled={busy} onClick={() => { s.answer(inv, false).catch(() => {}); }}>{t.social.notNow}</button>
+            <button className="btn ghost small" disabled={busy} onClick={() => { s.answer(inv, false).catch(() => {}); }}>{t.social.decline}</button>
           </>
         )}
       </span>

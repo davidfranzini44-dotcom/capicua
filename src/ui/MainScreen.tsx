@@ -109,6 +109,8 @@ export interface HomeProps {
   onMode: (mode: Mode) => void;
   /** Capicúa Arcade (2v2 with powers). */
   onArcade?: () => void;
+  /** «Invitar»: open a table to invite to (signed in). Without it the button shares the game's address. */
+  onInvite?: () => void;
   onLinkGoogle?: () => void;
   /** The chest slots row (needs the signed-in player's chests). */
   chests: ReactNode;
@@ -120,14 +122,18 @@ export interface HomeProps {
   prizeBanner?: ReactNode;
 }
 
+/** Share the game's address (not a table): the phone's share sheet, or WhatsApp where there is none. */
+export function shareGame(shareText: string) {
+  const text = `${shareText} ${location.origin}${location.pathname}`;
+  if (navigator.share) navigator.share({ text }).catch(() => {});
+  else window.open(`https://wa.me/?text=${encodeURIComponent(text)}`, '_blank');
+}
+
 export function HomeTab(p: HomeProps) {
   const { t, lang } = useI18n();
   const level = p.profile ? levelFromXp(p.profile.xp) : null;
-  const invite = () => {
-    const text = `${t.shareText} ${location.origin}${location.pathname}`;
-    if (navigator.share) navigator.share({ text }).catch(() => {});
-    else window.open(`https://wa.me/?text=${encodeURIComponent(text)}`, '_blank');
-  };
+  // Signed in: «Invitar» opens my table (inviting happens there). Signed out there's no table to open: share the game.
+  const invite = () => (p.onInvite ? p.onInvite() : shareGame(t.shareText));
 
   // El patio: the same pieces, laid out as a patio — the hanging sign, the table with the four
   // mode buttons on its felt, then gift / invite / missions and the chests.

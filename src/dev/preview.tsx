@@ -15,7 +15,7 @@ import '../lib/skin';
 import '../index.css';
 import '../ui/patio.css';
 import '../ui/patio-screens.css';
-import { CodeSheet, CoinsSheet, CustomForm, InGameSheet, MainScreen, NamePrompt, OpenTablesCard, PhotoPicker, ProfileTab, QueueScreen, RankingList, RenameSheet, TablesTab, type OpenTable, type RankRow } from '../ui/Online';
+import { CodeSheet, CoinsSheet, CustomForm, InGameSheet, MainScreen, NamePrompt, SignIn, OpenTablesCard, PhotoPicker, ProfileTab, QueueScreen, RankingList, RenameSheet, TablesTab, type OpenTable, type RankRow } from '../ui/Online';
 import { OnlineTable, Pregame, ProfileCard } from '../ui/RoomScreen';
 import { ChestReveal, ChestSlots } from '../ui/Chests';
 import { ShopTab } from '../ui/Shop';
@@ -33,6 +33,7 @@ import { dealPlan } from '../lib/dealFx';
 import type { Sfx } from '../lib/tableFx';
 import { LookContext, type LookState } from '../lib/look';
 import { SocialContext, type Friend, type Invite, type Social } from '../lib/social';
+import type { InvitePeek } from '../lib/inviteLink';
 import { FriendsSection, InviteFriendsSheet, InviteToast, PushRow, QuickInviteSheet } from '../ui/Friends';
 import { MissionsSheet } from '../ui/Missions';
 import type { Missions, Mission } from '../lib/missions';
@@ -877,6 +878,58 @@ function Screen({ s }: { s: string }) {
     return (
       <SocialContext.Provider value={fakeSocial(sent ? { sent, friends } : {})}>
         <InviteFriendsSheet target={{ roomId: 'r1' }} seated={s === 'invite-sheet' ? undefined : ['f-long']} onClose={noop} />
+      </SocialContext.Provider>
+    );
+  }
+  if (s.startsWith('welcome')) {
+    // Someone without an account opened an invite link: welcome (open table) | welcome-largo (12-letter host)
+    // | welcome-chelitos (chip table: no guests) | welcome-llena | welcome-empezada | welcome-nohay (no such table)
+    // | welcome-buscando (server not answered yet) | welcome-sin (server couldn't say) | welcome-arcade | welcome-torneo.
+    const base: InvitePeek = { code: 'KSNP', host: 'Yokasta', mode: '2v2', stake: 0, target: 100, ruleset: 'traditional', seated: 1, seats: 4, state: 'open' };
+    const peek: InvitePeek | null | undefined | 'gone' =
+      s === 'welcome-largo' ? { ...base, host: 'Maximiliano9', mode: '1v1', seats: 2 }
+      : s === 'welcome-chelitos' ? { ...base, stake: 25_000, seated: 3 }
+      : s === 'welcome-llena' ? { ...base, seated: 4, state: 'full' }
+      : s === 'welcome-empezada' ? { ...base, seated: 4, state: 'started' }
+      : s === 'welcome-arcade' ? { ...base, ruleset: 'arcade', seated: 2 }
+      : s === 'welcome-nohay' ? 'gone'
+      : s === 'welcome-buscando' ? undefined
+      : s === 'welcome-sin' ? null
+      : base;
+    return <SignIn onBack={noop} known={{ peek }} invited={s === 'welcome-torneo' ? { kind: 'tournament', code: 'PAREJ' } : { kind: 'table', code: 'KSNP' }} />;
+  }
+  if (s === 'invitar' || s === 'invitar-mine') {
+    // «Invitar» on Inicio: open my table (inviting happens there). invitar-mine: I already have one open.
+    const mine: MyTable | null = s === 'invitar-mine' ? { roomId: 'r1', code: 'KSNP', kind: 'custom', mode: '2v2', phase: 'lobby', stake: 0, ruleset: 'traditional', others: 1 } : null;
+    return (
+      <SocialContext.Provider value={fakeSocial()}>
+        <Screen s={mine ? 'inicio-mesa' : 'inicio'} />
+        <QuickInviteSheet myTable={mine} onClose={noop} onRoom={noop} onCustom={noop} onShareGame={noop} />
+      </SocialContext.Provider>
+    );
+  }
+  if (s === 'lobby-invited' || s === 'lobby-invited-1' || s === 'lobby-invited-clasico') {
+    // My private table with the list of who I invited: one friend per standing — on their screen, notified,
+    // game closed and no notifications (send the link), said no, never answered, came and got up.
+    // lobby-invited-1: a single friend the invite can't reach.
+    const at = (mins: number) => new Date(Date.now() + mins * 60_000).toISOString();
+    const row = (id: string, to: string, status: Invite['status'], expires: number, push: boolean, name: string): Invite =>
+      ({ ...sampleInvite, id, from_user: 'me', to_user: to, room_id: 'r1', status, created_at: at(-3), expires_at: at(expires), details: { ...sampleInvite.details, from: 'Wilfri', push, name } });
+    const friends: Friend[] = [...sampleFriends,
+      { id: 'f-long', name: 'Maximiliano9', avatar: null, xp: 9_000, state: 'friend' },
+      { id: 'f-fior', name: 'Fior', avatar: face('#8a5fd1'), xp: 2_000, state: 'friend' }];
+    const all = [
+      row('s1', 'f-yoka', 'sent', 7, true, 'Yokasta'), row('s2', 'f-long', 'sent', 7, true, 'Maximiliano9'), row('s3', 'f-papo', 'sent', 7, false, 'Papo'),
+      row('s4', 'f-robert', 'declined', 7, true, 'Robert'), row('s5', 'f-chelo', 'sent', -1, true, 'Chelo'), row('s6', 'f-fior', 'accepted', 7, true, 'Fior'),
+    ];
+    const r = data({
+      room: room({ id: 'r1', kind: 'custom', phase: 'lobby', phase_ends_at: null, host: 'me', stake: 0, turn_seconds: 25,
+        rules: { mode: '2v2', target: 100, capicuaBonus: 25, paseCorridoBonus: 0 } }),
+      seats: [seat(0, 'Wilfri', 4, { ready: true })],
+    });
+    return (
+      <SocialContext.Provider value={fakeSocial({ friends, sent: s === 'lobby-invited-1' ? [all[2]] : all })}>
+        <Pregame r={r} uid="me" profile={profile} voice={null} onLeave={noop} />
       </SocialContext.Provider>
     );
   }

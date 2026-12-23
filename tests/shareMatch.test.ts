@@ -26,6 +26,13 @@ describe('the shared-match address', () => {
     expect(keptAuthParams('?ver=abc&modo=transmision')).toBe('');
     expect(keptAuthParams(`?ver=${TOKEN}&modo=admin`)).toBe(`ver=${TOKEN}`);
   });
+
+  it('…and a notification\'s invite, when the phone has to sign in again first', () => {
+    const id = '0b9f6a5e-1c2d-4e3f-8a9b-0c1d2e3f4a5b';
+    expect(keptAuthParams(`?invitacion=${id}&code=abc&state=xyz`)).toBe(`invitacion=${id}`);
+    expect(keptAuthParams(`?sala=ABCD&invitacion=${id}`)).toBe(`sala=ABCD&invitacion=${id}`);
+    for (const bad of ['?invitacion=', '?invitacion=1', '?invitacion=<script>', `?invitacion=${id}x`]) expect(keptAuthParams(bad)).toBe('');
+  });
 });
 
 describe('sending the link', () => {

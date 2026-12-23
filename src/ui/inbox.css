@@ -33,6 +33,8 @@
 .inbox-accept { min-height: 34px; padding: 0 10px; border-radius: 10px; background: linear-gradient(#42d889,#159a5a); box-shadow: 0 2px 0 #08613a; }
 .inbox-decline { width: 32px; height: 32px; border-radius: 50%; background: rgba(255,255,255,.1); font-size: 1.15rem; }
 .inbox-accept:disabled,.inbox-decline:disabled { opacity: .55; }
+/* An invite's «Rechazar»: a worded button, so saying no is as plain as saying yes. */
+.inbox-decline.worded { width: auto; height: auto; min-height: 34px; padding: 0 9px; border-radius: 10px; font-size: .72rem; }
 .inbox-empty { min-height: 230px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 7px; color: #bdd2ca; text-align: center; }
 .inbox-empty span { width: 58px; height: 58px; display: grid; place-items: center; border-radius: 50%; color: #083021; background: #54d595; font-size: 1.8rem; font-weight: 900; }
 .inbox-empty b { color: #fff; font-size: 1.08rem; }

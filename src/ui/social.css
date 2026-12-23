@@ -313,3 +313,26 @@
   .invite-cell .btn { min-height: 32px; padding-block: 5px; }
 }
 .quick-invite .to-my-table { background: linear-gradient(#ffe36b, #ffb800); color: #3a2600; }
+
+.quick-invite .share-game { align-self: center; padding: 8px 10px 2px; font-size: .88rem; }
+
+/* At my table: who I invited and what each of them answered. */
+.invited-strip { display: flex; flex-direction: column; padding: 8px 12px 6px; border-radius: 14px; background: rgba(0,0,0,.22); border: 1px solid rgba(255,255,255,.1); }
+.invited-strip h4 { margin: 0 0 2px; font-size: .72rem; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+.invited-strip .friend-face { width: 36px; height: 36px; font-size: 1rem; }
+.invited-strip .friend-main small.invite-state { font-size: .78rem; white-space: normal; line-height: 1.15; }
+.invited-strip .invite-cell { flex-direction: row; }
+.invited-strip .btn.small { min-height: 34px; text-decoration: none; display: inline-flex; align-items: center; }
+.invited-strip .invited-hint, .invited-strip .error { margin: 4px 0 2px; font-size: .76rem; text-align: left; }
+
+/* Someone without an account opened an invite link: what they were invited to, above the ways to come in. */
+.invite-welcome { display: flex; flex-direction: column; align-items: center; gap: 6px; margin: 0 auto 14px; padding: 16px 14px 14px; width: 100%; max-width: 420px; box-sizing: border-box;
+  border-radius: 18px; background: rgba(0,0,0,.24); border: 1px solid rgba(245,197,66,.4); text-align: center; }
+.invite-welcome .invite-welcome-icon { font-size: 2.1rem; line-height: 1; }
+.invite-welcome h2 { margin: 0; font-size: 1.25rem; line-height: 1.15; overflow-wrap: anywhere; }
+.invite-welcome .invite-welcome-code { font-weight: 800; letter-spacing: .12em; color: #f5c542; }
+.invite-welcome-facts { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; margin: 2px 0; }
+.invite-welcome-facts span { padding: 4px 10px; border-radius: 999px; background: rgba(255,255,255,.1); font-size: .82rem; font-weight: 700; white-space: nowrap; }
+.invite-welcome p { margin: 0; font-size: .9rem; color: var(--muted); }
+.invite-welcome p.bad { color: var(--them); font-weight: 700; }
+

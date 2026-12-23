@@ -244,7 +244,7 @@ function InviteRow({ invite, busy, onAccept, onDecline }: { invite: Invite; busy
   return <article className="inbox-card">
     <span className={`inbox-kind ${tour ? 'tour' : arcade ? 'arcade' : ''}`} aria-hidden>{tour ? '🏆' : arcade ? '⚡' : '🁫'}</span>
     <span className="inbox-copy"><b>{invite.details.from}</b><small>{tour ? t.social.invitesYouTour : t.social.invitesYou}</small><em>{detail}</em></span>
-    <span className="inbox-actions"><button className="inbox-accept" disabled={busy} onClick={onAccept}>{t.social.join}</button><button className="inbox-decline" aria-label={t.social.notNow} disabled={busy} onClick={onDecline}>×</button></span>
+    <span className="inbox-actions"><button className="inbox-accept" disabled={busy} onClick={onAccept}>{t.social.join}</button><button className="inbox-decline worded" disabled={busy} onClick={onDecline}>{t.social.decline}</button></span>
   </article>;
 }
 

@@ -73,6 +73,9 @@ export function keptAuthParams(search: string): string {
     const v = from.get(k);
     if (v) keep.set(k, v);
   }
+  // A notification's invite (…/?invitacion=<id>), tapped on a phone that has to sign in again first.
+  const invitation = from.get('invitacion');
+  if (invitation && /^[0-9a-f-]{36}$/i.test(invitation)) keep.set('invitacion', invitation);
   const ver = from.get('ver');
   if (ver && /^[A-Za-z0-9_-]{40,64}$/.test(ver)) {
     keep.set('ver', ver);

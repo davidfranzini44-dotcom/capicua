@@ -27,6 +27,8 @@ export interface InviteDetails {
   /** 'arcade' for a Capicúa Arcade table (older invites have none: Traditional). */
   ruleset?: string;
   name?: string;
+  /** When it was sent, the invited friend had notifications on some phone (older invites don't say). */
+  push?: boolean;
 }
 
 export interface Invite {
@@ -85,6 +87,41 @@ export function shownInvites(invites: Invite[], hidden: ReadonlySet<string>, ver
   return invites.filter((i) => !hidden.has(inviteKey(i)) && (verdict.get(inviteKey(i)) ?? live(i)));
 }
 
+/** Is there an invite to me the server hasn't judged yet, or one it last said was still open? */
+export function needsVerdict(mine: Pick<Invite, 'id' | 'created_at'>[], judged: ReadonlyMap<string, boolean>): boolean {
+  return mine.some((i) => judged.get(inviteKey(i)) !== false);
+}
+
+/**
+ * Where an invite I sent stands, for the person who sent it:
+ *   here      — they're sitting at the table (nothing left to do);
+ *   waiting   — it's on their screen right now (they have the game open);
+ *   notified  — the game is closed, but a notification went to their phone;
+ *   unreached — the game is closed and they have no notifications: only a link will reach them;
+ *   declined  — they said no;
+ *   noAnswer  — the 10 minutes ran out;
+ *   left      — they came and got up again.
+ * `null`: nothing was sent to them for this table.
+ */
+export type InviteStanding = 'here' | 'waiting' | 'notified' | 'unreached' | 'declined' | 'noAnswer' | 'left';
+
+export function inviteStanding(
+  inv: Pick<Invite, 'status' | 'expires_at' | 'details'> | undefined,
+  o: { here: boolean; online: boolean; now?: number },
+): InviteStanding | null {
+  if (o.here) return 'here';
+  if (!inv) return null;
+  if (inv.status === 'declined') return 'declined';
+  // Sitting down is what marks an invite accepted, so "accepted but not here" means they got up.
+  if (inv.status === 'accepted') return 'left';
+  if (new Date(inv.expires_at).getTime() <= (o.now ?? Date.now())) return 'noAnswer';
+  if (o.online) return 'waiting';
+  return inv.details?.push ? 'notified' : 'unreached';
+}
+
+/** How often the invite list is read again while the game is on screen (the live event usually beats it). */
+export const INVITE_POLL_MS = 15_000;
+
 /** Tracks me as online (with what I'm doing) and keeps friends + invites fresh. */
 export function useSocialState(uid: string | undefined, presence: Presence): Social | null {
   const [friends, setFriends] = useState<Friend[]>([]);
@@ -116,6 +153,7 @@ export function useSocialState(uid: string | undefined, presence: Presence): Soc
    * phone's clock. Until it answers, the clock decides.
    */
   const [verdict, setVerdict] = useState<Map<string, boolean>>(new Map());
+  const judged = useRef(verdict);
   const loadInvites = useCallback(async () => {
     if (!uid) return;
     // A wide window on purpose: a phone whose clock runs ahead must still see fresh invites.
@@ -125,19 +163,24 @@ export function useSocialState(uid: string | undefined, presence: Presence): Soc
     const mine = all.filter((i) => i.to_user === uid && i.status === 'sent');
     setInvites(mine);
     setSent(all.filter((i) => i.from_user === uid));
-    if (!mine.length) return;
+    // Ask the server only about invites it hasn't closed yet: one it said is over stays over
+    // (inviting again is a new sending), so an old unanswered invite costs nothing more.
+    if (!needsVerdict(mine, judged.current)) return;
     try {
       const { open } = await api<{ open: string[] }>('invites_open');
-      setVerdict(new Map(mine.map((i) => [inviteKey(i), open.includes(i.id)])));
+      judged.current = new Map(mine.map((i) => [inviteKey(i), open.includes(i.id)]));
+      setVerdict(judged.current);
     } catch { /* offline or an older server: the clock decides */ }
   }, [uid]);
 
   // Lists: now, on any change that reaches me, when the app comes back to the front, and every minute
-  // (removals don't arrive as live events).
+  // (removals don't arrive as live events). Invites are read again every 15 seconds too: a live event
+  // that never arrives (a phone waking up, a flaky connection) must not hide an invite for a minute.
   useEffect(() => {
     if (!uid || !onlineEnabled) return;
     loadFriends();
     loadInvites();
+    const soon = setInterval(() => { if (document.visibilityState === 'visible') void loadInvites(); }, INVITE_POLL_MS);
     const ch = supabase.channel(`social:${uid}`)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'friendships', filter: `user_a=eq.${uid}` }, loadFriends)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'friendships', filter: `user_b=eq.${uid}` }, loadFriends)
@@ -151,6 +194,7 @@ export function useSocialState(uid: string | undefined, presence: Presence): Soc
       supabase.removeChannel(ch);
       document.removeEventListener('visibilitychange', refresh);
       clearInterval(every);
+      clearInterval(soon);
     };
   }, [uid, loadFriends, loadInvites]);
 

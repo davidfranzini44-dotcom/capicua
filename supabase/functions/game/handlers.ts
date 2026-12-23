@@ -308,6 +308,9 @@ async function sendInvite(tx: Tx, uid: string, userId: string, { roomId, tournam
     ? await tx`select 1 from room_seats where room_id = ${roomId} and user_id = ${userId} and not left_game`
     : await tx`select 1 from tournament_entries where tournament_id = ${tournamentId!} and ${userId} in (player1, player2)`;
   if (here) return { sent: false };
+  // Can it reach their phone with the app closed? The sender is told, so they know to send the link instead.
+  const [{ push }] = await tx`select exists(select 1 from push_subscriptions where user_id = ${userId}) as push`;
+  details.push = !!push;
   // One live invite per friend: sending again replaces it (and re-sending within 15 s does nothing).
   const [inv] = await tx`
     insert into table_invites (from_user, to_user, room_id, tournament_id, details)
@@ -2650,6 +2653,29 @@ async function remindReady(id: string) {
     const late = await sql`select user_id from room_seats where room_id = ${m.room_id} and not is_bot and not ready and user_id is not null`;
     for (const { user_id } of late) await notify(sql, user_id, { kind: 'match_last_call', name: t.name, code: t.code });
   }
+}
+
+/**
+ * What a table's invite link (…/?sala=ABCD) leads to, for someone who hasn't signed in yet: who is
+ * waiting there, what is being played and whether there's still a chair. The only action that needs
+ * no account — it says nothing a guest couldn't see by typing the same code.
+ */
+export async function peekInvite({ code }: { code?: unknown }) {
+  const c = String(code ?? '').trim().toUpperCase();
+  if (!/^[A-Z0-9]{4}$/.test(c)) throw new HttpError(404, 'room_not_found');
+  const [r] = await sql`
+    select r.code, r.kind, r.mode, r.stake, r.phase, r.rules,
+           (select count(*)::int from room_seats x where x.room_id = r.id) as seated,
+           (select x.name from room_seats x where x.room_id = r.id and x.user_id = r.host) as host
+    from rooms r where r.code = ${c}`;
+  if (!r || r.kind !== 'custom') throw new HttpError(404, 'room_not_found');
+  const seats = seatsOf(r.mode as Mode).length;
+  const state = r.phase !== 'lobby' ? 'started' : r.seated >= seats ? 'full' : 'open';
+  return {
+    code: r.code as string, host: (r.host as string | null) ?? null, mode: r.mode as string, stake: Number(r.stake),
+    target: (r.rules?.target as number | undefined) ?? null, ruleset: rulesetOf(r.rules), seated: r.seated as number, seats,
+    state: state as 'open' | 'started' | 'full',
+  };
 }
 
 /** The server clock's call (pg_cron → pg_net, with the secret from app_secrets): every tournament that might have something due. */

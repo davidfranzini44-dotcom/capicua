@@ -21,7 +21,7 @@ import { COOLDOWN_MS, type PhraseId } from '../quickchat';
 import type { ChestKind } from '../../supabase/functions/_shared/table.ts';
 import { ChestArt } from './Chests';
 import { Avatar, ChipBalance, LevelBadge, useErrorText } from './common';
-import { InviteFriendsSheet } from './Friends';
+import { InvitedStrip, InviteFriendsSheet } from './Friends';
 import { ProfileCard } from './ProfileCard';
 import { ReportButton } from './Report';
 import { FinalTrophy } from './Trophies';
@@ -404,6 +404,8 @@ export function Pregame({ r, uid, profile, voice, voiceControl, onLeave }: {
               {social && <button className="btn primary wide invite-friends-btn" onClick={() => setInviting(true)}>👥 {t.social.inviteFriends}</button>}
             </>
           )}
+          {/* Who I invited and what each of them answered (nothing while I haven't invited anyone). */}
+          {social && <InvitedStrip roomId={room.id} seated={humanIds} linkHref={wa} />}
           {!PATIO && startBar}
           {/* El patio already says on the felt that bots take the empty chairs. */}
           {!(PATIO && seatNote === t.botsFill) && <p className={`fine ${withBots ? '' : 'people-only'}`}>{seatNote}</p>}

@@ -371,6 +371,31 @@ html[data-look=patio] .inbox-unread { background: var(--p-red); font-family: var
 html[data-look=patio] .inbox-chat-arrow { color: #8be8b4; }
 html[data-look=patio] .inbox-accept { background: var(--p-go-bg); box-shadow: 0 2px 0 var(--p-goD), inset 0 1.5px 0 rgba(255,255,255,.35); font: 800 .82rem/1 var(--p-num); padding-top: 2px; }
 html[data-look=patio] .inbox-decline { background: rgba(255,255,255,.12); }
+html[data-look=patio] .inbox-decline.worded { font: 800 .8rem/1 var(--p-num); padding-top: 2px; }
+
+/* At my table: who I invited and what each of them answered — a cream card like the rest of the patio. */
+html[data-look=patio] .invited-strip { padding: 8px 12px 6px; border: 0; border-radius: 16px; background: var(--p-iv-bg); color: var(--p-ink); box-shadow: 0 4px 0 var(--p-ivE), inset 0 2px 0 #fff, var(--p-castS); }
+html[data-look=patio] .invited-strip h4 { color: var(--p-soft); font: 800 .78rem/1 var(--p-num); letter-spacing: .06em; padding-top: 2px; }
+html[data-look=patio] .invited-strip .friend-row { border-bottom-color: rgba(42,33,24,.12); }
+html[data-look=patio] .invited-strip .friend-main b { font: 800 1rem/1.1 var(--p-label); color: var(--p-ink); }
+html[data-look=patio] .invited-strip .invite-state { color: var(--p-soft); font: 700 .8rem/1.15 var(--p-label); }
+html[data-look=patio] .invited-strip .invite-state.no { color: #a82f27; }
+html[data-look=patio] .invited-strip .invite-state.ok { color: #156b40; }
+html[data-look=patio] .invited-strip .friend-face { border-color: #c9b98f; }
+html[data-look=patio] .invited-strip .friend-face.online { border-color: #2fa866; }
+html[data-look=patio] .invited-strip .btn.small { box-shadow: 0 3px 0 var(--p-ivE), inset 0 2px 0 #fff, inset 0 0 0 1.5px #d9c9a0; }
+html[data-look=patio] .invited-strip .btn.wa.small { box-shadow: 0 3px 0 #128c4a, inset 0 2px 0 rgba(255,255,255,.4); color: #fff; text-shadow: 0 1px 0 rgba(0,0,0,.2); }
+html[data-look=patio] .invited-strip .invited-hint { color: var(--p-soft); }
+html[data-look=patio] .invited-strip .error { color: #b3261e; }
+
+/* An invite link opened without an account: the invitation as a cream card above the sign-in buttons. */
+html[data-look=patio] .invite-welcome { border: 0; background: var(--p-iv-bg); color: var(--p-ink); box-shadow: 0 5px 0 var(--p-ivE), inset 0 2px 0 #fff, var(--p-castS); }
+html[data-look=patio] .invite-welcome h2 { font: 800 1.45rem/1.1 var(--p-label); color: var(--p-ink); }
+html[data-look=patio] .invite-welcome .invite-welcome-code { color: #b5651d; font-family: var(--p-num); }
+html[data-look=patio] .invite-welcome-facts span { background: #25302d; color: #f5f2e7; font: 800 .86rem/1 var(--p-num); padding: 7px 11px 4px; }
+html[data-look=patio] .invite-welcome p { color: var(--p-soft); font: 700 .95rem/1.25 var(--p-label); }
+html[data-look=patio] .invite-welcome p.bad { color: #a82f27; }
+
 html[data-look=patio] .inbox-empty { color: rgba(245,242,231,.78); }
 html[data-look=patio] .inbox-empty span { background: var(--p-go); color: #fff; }
 html[data-look=patio] .direct-chat-head small { color: rgba(245,242,231,.72); }

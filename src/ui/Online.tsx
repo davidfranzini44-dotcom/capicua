@@ -7,6 +7,7 @@ import type { Mode, Ruleset } from '../../supabase/functions/_shared/domino.ts';
 import { BONUS_POINTS, botsAllowed, CHIPS, customBotsAllowed, LEAVER_XP, levelFromXp, MODES, REGLAS, TURN_SECONDS, xpForLevel, type CustomSettings } from '../../supabase/functions/_shared/table.ts';
 import { useI18n } from '../i18n';
 import { forgetTable, lastTable } from '../lib/lastTable';
+import { dropLinkInvite, linkInvite, type InvitePeek, type LinkInvite } from '../lib/inviteLink';
 import { api, ApiError, authReturnUrl, canClaimDaily, needsName, onlineEnabled, reloadProfile, supabase, useAuthProviders, useProfile, useSession, type Profile } from '../lib/supabase';
 import { fitName, NAME_MAX, nextRename, RENAME_DAYS } from '../lib/names';
 import { NameEditor } from './NameEditor';
@@ -16,7 +17,7 @@ import { Avatar, ChipBalance, LevelBadge, useErrorText } from './common';
 import { useChests } from '../lib/useChests';
 import { ChestSlots } from './Chests';
 import { useInstall } from '../lib/install';
-import { ArcadeSheet, GameShell, HomeTab, InstallSheet, ModeSheet, SettingsSheet, Sheet, SHOP_OPEN, TopBar, type Tab } from './MainScreen';
+import { ArcadeSheet, GameShell, HomeTab, InstallSheet, ModeSheet, SettingsSheet, shareGame, Sheet, SHOP_OPEN, TopBar, type Tab } from './MainScreen';
 import { PracticeTable } from './PracticeTable';
 import { ShopTab } from './Shop';
 import { FeaturedTournaments, TournamentForm, TournamentScreen, TournamentsSection } from './Tournament';
@@ -192,6 +193,9 @@ export function Online() {
   }, [uid, profile, resolved, resolve]);
   useEffect(() => { if (!uid) setResolved(false); }, [uid]);
 
+  /** "No, gracias" on an invite link's welcome screen: the ordinary home screen from then on. */
+  const [declinedLink, setDeclinedLink] = useState(false);
+
   const joinQueue = async (stake: number, mode: Mode, ruleset: Ruleset = 'traditional') => {
     try {
       // Still waiting at some table: the server gets me up from it first. In a game: the app asks.
@@ -208,7 +212,10 @@ export function Online() {
     if (view.kind === 'practice') return <PracticeTable key={`${view.mode}${view.ruleset}`} mode={view.mode} ruleset={view.ruleset} avatar={profile?.avatar_url} onExit={() => setView(home)} />;
 
     if (!session) {
+      // Came by an invite link: the invitation goes first, with the ways to come in right under it.
+      const invited = declinedLink ? null : linkInvite();
       if (view.kind === 'signin') return <SignIn onBack={() => setView(home)} />;
+      if (invited) return <SignIn invited={invited} onBack={() => { dropLinkInvite(); setDeclinedLink(true); setView(home); }} />;
       return (
         <MainScreen
           profile={null} guest={false} online
@@ -401,7 +408,8 @@ export function MainScreen(p: MainProps) {
   const [leavingTable, setLeavingTable] = useState(false);
   const [confirmForfeit, setConfirmForfeit] = useState(false);
   const [admin, setAdmin] = useState(false);
-  const [quickInvite, setQuickInvite] = useState<Friend | null>(null);
+  /** The quick-invite sheet: for one friend, or 'anyone' (the «Invitar» button on Inicio: open my table, invite there). */
+  const [quickInvite, setQuickInvite] = useState<Friend | 'anyone' | null>(null);
   const social = useSocial();
   const seat = useSeat();
   const signedIn = !!p.profile;
@@ -543,6 +551,7 @@ export function MainScreen(p: MainProps) {
         onAvatar={signInOr(() => p.onTab('profile'))}
         onMode={(mode) => setSheet({ mode })}
         onArcade={() => setSheet('arcade')}
+        onInvite={signedIn && p.online ? () => setQuickInvite('anyone') : undefined}
         onLinkGoogle={p.guest ? linkGoogle : undefined}
         missions={signedIn && missions.missions.length
           ? { done: missions.done, total: missions.missions.length, claimable: missions.claimable, onOpen: () => setSheet('missions') }
@@ -628,9 +637,10 @@ export function MainScreen(p: MainProps) {
         </Sheet>
       )}
       {quickInvite && (
-        <QuickInviteSheet friend={quickInvite} myTable={table} onClose={() => setQuickInvite(null)}
+        <QuickInviteSheet friend={quickInvite === 'anyone' ? null : quickInvite} myTable={table} onClose={() => setQuickInvite(null)}
           onRoom={(id) => { setQuickInvite(null); p.onRoom?.(id); }}
-          onCustom={(friendId) => { setQuickInvite(null); p.onCustom?.(friendId); }} />
+          onCustom={(friendId) => { setQuickInvite(null); p.onCustom?.(friendId); }}
+          onShareGame={() => { setQuickInvite(null); shareGame(t.shareText); }} />
       )}
       {sheet === 'code' && <CodeSheet onClose={() => setSheet(null)} onJoined={(id) => p.onRoom?.(id)} onTournament={(code) => p.onTournamentCode?.(code)} />}
       {sheet === 'install' && <InstallSheet install={install} onClose={() => setSheet(null)} />}
@@ -759,11 +769,6 @@ export function TablesTab({ guest, onCustom, onRoom, onCode, tournaments, friend
       setError(errText(e));
     }
   };
-  const shareGame = () => {
-    const text = `${t.shareText} ${location.origin}${location.pathname}`;
-    if (navigator.share) navigator.share({ text }).catch(() => {});
-    else window.open(`https://wa.me/?text=${encodeURIComponent(text)}`, '_blank');
-  };
   return (
     <div className="tab-page">
       <h2 className="tab-title">👥 {t.friendsTitle}</h2>
@@ -773,7 +778,7 @@ export function TablesTab({ guest, onCustom, onRoom, onCode, tournaments, friend
         <button className="btn primary" onClick={onCustom}>＋ {t.quick.private}</button>
         <button className="btn ghost" onClick={onCode}>🔑 {t.quick.code}</button>
       </div>
-      <button className="btn wa" onClick={shareGame}>📲 {t.shareGame}</button>
+      <button className="btn wa" onClick={() => shareGame(t.shareText)}>📲 {t.shareGame}</button>
       {guest && <p className="fine people-only">🔒 {t.guestFreeOnly}</p>}
       {tournaments}
       {open ?? <OpenTables guest={guest} onJoin={joinOpen} />}
@@ -951,11 +956,82 @@ export function RankingList({ rows, by, onBy, me, onCard, children }: {
 
 // ---------- sign-in, name, queue, custom form, open tables ----------
 
-function SignIn({ onBack }: { onBack: () => void }) {
+/**
+ * The invitation itself, for someone who opened an invite link without being signed in: who is
+ * waiting, what is being played, and — when the table can't be joined any more — that, plainly.
+ * `peek`: undefined while the server is asked, null when it couldn't say (older server, no signal).
+ */
+export function InviteWelcome({ invited, peek }: { invited: LinkInvite; peek: InvitePeek | null | undefined | 'gone' }) {
+  const { t } = useI18n();
+  const s = t.social;
+  if (invited.kind === 'tournament') {
+    return (
+      <section className="invite-welcome" aria-live="polite">
+        <span className="invite-welcome-icon" aria-hidden>🏆</span>
+        <h2>{s.welcomeTour}</h2>
+        <p>{s.welcomeTourEnter}</p>
+      </section>
+    );
+  }
+  const table = <span className="invite-welcome-code">{invited.code}</span>;
+  if (peek === 'gone' || (peek && peek.state !== 'open')) {
+    const why = peek === 'gone' ? s.welcomeGone : peek.state === 'started' ? s.welcomeStarted : s.welcomeFull;
+    return (
+      <section className="invite-welcome" aria-live="polite">
+        <span className="invite-welcome-icon" aria-hidden>🁫</span>
+        <h2>{s.welcomeTable} {table}</h2>
+        <p className="bad">{why}</p>
+      </section>
+    );
+  }
+  return (
+    <section className="invite-welcome" aria-live="polite">
+      <span className="invite-welcome-icon" aria-hidden>🁫</span>
+      <h2>{peek?.host ? <>{peek.host} {s.welcomeFrom}</> : s.welcomeTitle}</h2>
+      <p>{s.welcomeTable} {table}</p>
+      {peek === undefined && <p>{s.welcomeChecking}</p>}
+      {peek && (
+        <div className="invite-welcome-facts">
+          <span>{peek.ruleset === 'arcade' ? '⚡ Arcade' : t.modes[peek.mode]?.short ?? peek.mode}</span>
+          <span>{peek.stake ? `🪙 ${peek.stake.toLocaleString()}` : t.inbox.free}</span>
+          <span>{s.welcomeSeats.replace('{n}', String(peek.seated)).replace('{m}', String(peek.seats))}</span>
+        </div>
+      )}
+      <p>{peek && peek.stake > 0 ? s.welcomeChips : s.welcomeEnter}</p>
+    </section>
+  );
+}
+
+/** Asks the server what an invite link leads to (no account needed). */
+function useInvitePeek(invited: LinkInvite | undefined): InvitePeek | null | undefined | 'gone' {
+  const [peek, setPeek] = useState<InvitePeek | null | undefined | 'gone'>(undefined);
+  const code = invited?.kind === 'table' ? invited.code : null;
+  useEffect(() => {
+    if (!code) return;
+    let on = true;
+    setPeek(undefined);
+    api<InvitePeek>('invite_peek', { code })
+      .then((r) => { if (on) setPeek(r?.code ? r : null); })
+      // "No such table" is an answer; anything else (no signal, an older server) just leaves the plain invitation.
+      .catch((e) => { if (on) setPeek(e instanceof ApiError && e.code === 'room_not_found' ? 'gone' : null); });
+    return () => { on = false; };
+  }, [code]);
+  return peek;
+}
+
+export function SignIn({ onBack, invited, known }: {
+  onBack: () => void;
+  /** Came by an invite link: the invitation shows on top, and signing in seats them at that table. */
+  invited?: LinkInvite;
+  /** The preview gallery: what the server would say, already in hand (nothing is asked). */
+  known?: { peek: InvitePeek | null | undefined | 'gone' };
+}) {
   const { t } = useI18n();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(false);
   const providers = useAuthProviders();
+  const asked = useInvitePeek(known ? undefined : invited);
+  const peek = known ? known.peek : asked;
   const social = async (provider: 'google' | 'apple') => {
     setBusy(true);
     setError(false);
@@ -972,27 +1048,40 @@ function SignIn({ onBack }: { onBack: () => void }) {
     setBusy(false);
     setError(!!authError);
   };
+  // The table can't be joined any more: nothing to sign in for — offer the way home instead.
+  const closed = !!invited && invited.kind === 'table' && (peek === 'gone' || (!!peek && peek.state !== 'open'));
+  // A table that plays for chelitos doesn't take guests.
+  const forChips = !!invited && !!peek && peek !== 'gone' && peek.stake > 0;
   return (
-    <div className="screen">
-      <button className="link-btn back" onClick={onBack}>← {t.back}</button>
+    <div className={`screen ${invited ? 'signin-invited' : ''}`}>
+      <button className="link-btn back" onClick={onBack}>← {invited ? t.social.welcomeHome : t.back}</button>
       <h1 className="logo small">Capicúa</h1>
-      <h2 className="screen-title">{t.signInTitle}</h2>
-      <div className="menu">
-        <button className="btn primary big-btn" onClick={() => social('google')} disabled={busy}>{t.google}</button>
-        {providers.apple && (
-          <button className="btn big-btn apple-signin" onClick={() => social('apple')} disabled={busy}>
-            <AppleLogoIcon size={24} weight="fill" aria-hidden />
-            <span>{t.apple}</span>
-          </button>
-        )}
-        <button className="btn ghost big-btn" disabled>
-          {t.whatsapp}
-          <small className="soon">{t.soon}</small>
-        </button>
-        <button className="btn ghost big-btn" onClick={guest} disabled={busy}>{t.guest}</button>
-        {error && <p className="error" role="alert">{t.authFailed}</p>}
-        <p className="fine">{t.guestNote}</p>
-      </div>
+      {invited ? <InviteWelcome invited={invited} peek={peek} /> : <h2 className="screen-title">{t.signInTitle}</h2>}
+      {closed ? (
+        <div className="menu">
+          <button className="btn primary big-btn" onClick={onBack}>{t.social.welcomeHome}</button>
+        </div>
+      ) : (
+        <div className="menu">
+          <button className="btn primary big-btn" onClick={() => social('google')} disabled={busy}>{t.google}</button>
+          {providers.apple && (
+            <button className="btn big-btn apple-signin" onClick={() => social('apple')} disabled={busy}>
+              <AppleLogoIcon size={24} weight="fill" aria-hidden />
+              <span>{t.apple}</span>
+            </button>
+          )}
+          {!invited && (
+            <button className="btn ghost big-btn" disabled>
+              {t.whatsapp}
+              <small className="soon">{t.soon}</small>
+            </button>
+          )}
+          {!forChips && <button className="btn ghost big-btn" onClick={guest} disabled={busy}>{t.guest}</button>}
+          {error && <p className="error" role="alert">{t.authFailed}</p>}
+          {/* The guest small print is about chip tables: no use to someone invited to a free one. */}
+          {!invited && <p className="fine">{t.guestNote}</p>}
+        </div>
+      )}
     </div>
   );
 }
