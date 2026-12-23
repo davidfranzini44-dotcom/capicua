@@ -4,11 +4,11 @@
 import { supabase, useAuthProviders } from './supabase';
 
 /**
- * Off until the game's mail service delivers to everybody (SETUP.md → "Entrar con correo").
- * Supabase's own sender only reaches the project's team, so turning this on early shows
- * players a button that cannot work.
+ * On since the game's mail service delivers to everybody (SETUP.md → "Entrar con correo").
+ * Turn it off if that service stops: Supabase's own sender only reaches the project's team,
+ * so players would see a button that cannot work.
  */
-export const EMAIL_SIGNIN: boolean = false;
+export const EMAIL_SIGNIN: boolean = true;
 
 /** The preview gallery has no server to ask: it says whether the email screens show. */
 let forced: boolean | null = null;

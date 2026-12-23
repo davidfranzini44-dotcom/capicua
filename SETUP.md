@@ -54,19 +54,21 @@ Supabase project, update the `push_url` row in `app_secrets` to that project's f
    Until these exist the shop says "La tienda abre pronto".
    Chips never convert back to money — there is no cash-out anywhere.
 
-5. **Entrar con correo (email + a 6-digit code, no password)** — built, and switched off by
-   `EMAIL_SIGNIN` in `src/lib/emailSignIn.ts`. Supabase's own mail sender only delivers to the
-   project's team, so the game needs a mail service first:
-   - A mail service that sends as capicua.fun (Resend, Brevo, Amazon SES…): add the domain there
-     and create the DNS records it asks for at Network Solutions (the domain has no mail records today).
-   - Supabase → Authentication → Emails → SMTP Settings: the service's host, port, user and
-     password; sender name `Capicúa`, sender address at capicua.fun.
-   - Supabase → Authentication → Emails → Templates: **Confirm sign up**, **Magic link** and
-     **Change email address** all get the body and subject in `supabase/email-code.html`
-     (the code `{{ .Token }}`, no link).
+5. **Entrar con correo (email + a 6-digit code, no password)** — set up on 2026-12-23 and
+   switched on by `EMAIL_SIGNIN` in `src/lib/emailSignIn.ts`. Supabase's own mail sender only
+   delivers to the project's team, so the game sends through a mail service. How it is set up
+   (repeat it on a new project or a new mail service):
+   - Resend sends as capicua.fun. Its DNS records live at Network Solutions: TXT
+     `resend._domainkey`, CNAME `send` and `rsend`, TXT `_dmarc`.
+   - Resend → Settings → Integrations → Supabase fills in Supabase → Authentication → Emails →
+     SMTP Settings (the organization's owner has to authorize it); sender `Capicúa`,
+     `no-reply@capicua.fun`.
+   - Supabase → Authentication → Emails → Templates: **Confirm sign up**, **Magic link or OTP** and
+     **Change email address** all have the body and subject in `supabase/email-code.html`
+     (the code `{{ .Token }}`, no link). They can only be edited while custom SMTP is on.
    - Supabase → Authentication → Sign In / Providers → Email: on, "Confirm email" on,
-     "Email OTP length" 6. Authentication → Rate Limits: emails per hour (30 is the start).
-   - Try it with a real address, then set `EMAIL_SIGNIN = true` and redeploy the site.
+     "Email OTP length" 6 (a new project starts at 8). Authentication → Rate Limits: emails per hour.
+   - If the mail service ever stops, set `EMAIL_SIGNIN = false` and redeploy the site.
 
    What it does: «Entrar con correo» on the sign-in screen (a new address makes a new account; an
    address a Google account already uses opens that same account), and «Guardar mi cuenta» for
