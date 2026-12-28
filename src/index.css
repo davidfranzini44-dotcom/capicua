@@ -1091,6 +1091,7 @@ button:disabled { cursor: default; }
 .reward.chest .chest-art { width: 64px; height: 58px; }
 .reward.chest b { font-size: .8rem; font-family: var(--font); font-weight: 800; }
 .bet-won { width: 100%; text-align: center; color: #7ee04f; }
+.bot-table-note { width: 100%; text-align: center; color: var(--muted); font-size: .82rem; }
 
 /* ---------- Shop ---------- */
 .shop .big-balance.center { text-align: center; }

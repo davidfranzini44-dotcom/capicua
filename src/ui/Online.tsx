@@ -4,7 +4,7 @@ import { PATIO } from '../lib/skin';
 import { navidadGift } from '../lib/navidadSfx';
 import { Chair, ChairArt, PatioGround, Prop, type ChairColor } from './patio';
 import type { Mode, Ruleset } from '../../supabase/functions/_shared/domino.ts';
-import { BONUS_POINTS, botsAllowed, CHIPS, customBotsAllowed, LEAVER_XP, levelFromXp, MODES, REGLAS, TURN_SECONDS, xpForLevel, type CustomSettings } from '../../supabase/functions/_shared/table.ts';
+import { BONUS_POINTS, botFillWaitMs, botsAllowed, CHIPS, customBotsAllowed, LEAVER_XP, levelFromXp, MODES, REGLAS, TURN_SECONDS, xpForLevel, type CustomSettings } from '../../supabase/functions/_shared/table.ts';
 import { useI18n } from '../i18n';
 import { forgetTable, lastTable } from '../lib/lastTable';
 import { dropLinkInvite, linkInvite, type InvitePeek, type LinkInvite } from '../lib/inviteLink';
@@ -1250,7 +1250,10 @@ export function QueueScreen({ stake, mode, ruleset = 'traditional', notice, onMa
 
   const secs = Math.floor((now - started) / 1000);
   const alone = waiting <= 1;
-  const quiet = !!onPractice && (dismissedAt === null
+  // A free table seats bots by itself after a short wait, so there is nothing else to suggest there.
+  const botsAfterMs = botFillWaitMs(mode, stake, 1);
+  const botsIn = botsAfterMs === null ? null : Math.max(0, Math.ceil(botsAfterMs / 1000) - secs);
+  const quiet = !!onPractice && botsIn === null && (dismissedAt === null
     ? secs >= (alone ? QUIET_AFTER_S.alone : QUIET_AFTER_S.slow)
     : secs - dismissedAt >= QUIET_AFTER_S.again);
   // Leaving the line has to reach the server (or a table shows up later with me in it): try twice.
@@ -1294,8 +1297,9 @@ export function QueueScreen({ stake, mode, ruleset = 'traditional', notice, onMa
           <p className="fine">{waiting} {t.inQueue}</p>
         </>
       )}
-      {/* Bots only fill a table once a second person is searching (1 vs 1 needs just the two of them). */}
-      {botsAllowed(mode, stake) && mode !== '1v1' && <p className="fine">{t.botsSoon}</p>}
+      {/* A free table: bots sit down by themselves. With fichas at stake they only complete a table that already has two people. */}
+      {botsIn !== null ? <p className="fine queue-bots" role="status">{botsIn > 0 ? t.botsIn.replace('{n}', String(botsIn)) : t.botsNow}</p>
+        : botsAllowed(mode, stake) && <p className="fine">{t.botsSoon}</p>}
       {notice && <p className="note-ok">{notice}</p>}
       {quiet && (
         <section className="card quiet-card" role="status">

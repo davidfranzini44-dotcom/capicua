@@ -399,6 +399,9 @@ const dict = {
     searching: 'Buscando mesa…',
     inQueue: 'en la fila',
     botsSoon: 'Si otra persona también está buscando, completamos la mesa con bots.',
+    botsIn: 'Si nadie más llega, en {n} s te sentamos con bots.',
+    botsNow: 'Sentando a los bots…',
+    botTable: 'Mesa con bots: no suma XP ni premios.',
     quiet: {
       aloneTitle: 'Ahora mismo hay pocos jugadores',
       alone: 'Nadie más está buscando esta mesa en este momento. Puedes seguir esperando, o practicar con bots mientras tanto.',
@@ -1334,6 +1337,9 @@ const dict = {
     searching: 'Finding a table…',
     inQueue: 'in the queue',
     botsSoon: 'If someone else is searching too, bots fill the empty seats.',
+    botsIn: 'If nobody else shows up, bots sit down in {n} s.',
+    botsNow: 'Seating the bots…',
+    botTable: 'Table with bots: no XP or prizes.',
     quiet: {
       aloneTitle: 'Not many players right now',
       alone: 'Nobody else is looking for this table at the moment. Keep waiting, or practice against bots in the meantime.',

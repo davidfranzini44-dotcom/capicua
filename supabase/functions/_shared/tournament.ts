@@ -101,6 +101,11 @@ export interface TournamentSettings {
    */
   realPrize?: string;
   realPrizeSecond?: string;
+  /**
+   * Official only, and only with a start time: when this one starts (or the clock calls it off
+   * for lack of people) the server puts the same tournament on the board a week later.
+   */
+  weekly?: boolean;
 }
 
 /** Tidy a real-prize text like a description, up to 120 characters; '' when empty, null when too long. */
@@ -164,7 +169,12 @@ export function validateTournament(s: Partial<TournamentSettings>, now = Date.no
     if (first && out.buyIn > 0) return null;
     if (first) out.realPrize = first;
     if (second) out.realPrizeSecond = second;
-  } else if (s.prize || s.description || s.featured || s.realPrize || s.realPrizeSecond) {
+    if (s.weekly) {
+      // "Every week at this hour" needs an hour.
+      if (out.startsAt === undefined) return null;
+      out.weekly = true;
+    }
+  } else if (s.prize || s.description || s.featured || s.realPrize || s.realPrizeSecond || s.weekly) {
     // Only the house adds prizes, descriptions and home-screen spots.
     return null;
   }
@@ -191,6 +201,8 @@ export interface TournamentEdit {
   /** Admin, official and free tournaments only: '' takes the prize away. */
   realPrize?: string;
   realPrizeSecond?: string;
+  /** Admin, official tournaments with a start time only: repeat it every week (or stop). */
+  weekly?: boolean;
 }
 
 export function validateTournamentEdit(c: TournamentEdit, admin: boolean, now = Date.now()): TournamentEdit | null {
@@ -244,7 +256,22 @@ export function validateTournamentEdit(c: TournamentEdit, admin: boolean, now = 
     if (!admin || d === null) return null;
     out[k] = d;
   }
+  if (c.weekly !== undefined) {
+    if (!admin || typeof c.weekly !== 'boolean') return null;
+    out.weekly = c.weekly;
+  }
   return Object.keys(out).length ? out : null;
+}
+
+const WEEK_MS = 7 * 24 * 3_600_000;
+/**
+ * When next week's edition of a weekly tournament starts: the same weekday and hour, seven days
+ * on. If the clock was down for a long time, the first of those that is still comfortably ahead.
+ */
+export function nextWeek(startsAt: number, now = Date.now()): number {
+  let at = startsAt + WEEK_MS;
+  while (at < now + TOURNAMENT.minLeadMs) at += WEEK_MS;
+  return at;
 }
 
 /** Check-in is open from 15 minutes before the start. */

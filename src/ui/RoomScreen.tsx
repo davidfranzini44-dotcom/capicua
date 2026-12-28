@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { seatsOf, sideOf, type Mode, type Move, type Ruleset, type Seat } from '../../supabase/functions/_shared/domino.ts';
 import {
-  botsAllowed, customBotsAllowed, customMinHumans, levelFromXp, rivalBonus, SIDE_BET_KINDS, sideBetLimit, sideBetMultiplier, voiceRoomFor, type SideBetKind,
+  botsAllowed, customBotsAllowed, customMinHumans, earnsRewards, levelFromXp, rivalBonus, SIDE_BET_KINDS, sideBetLimit, sideBetMultiplier, voiceRoomFor, type SideBetKind,
 } from '../../supabase/functions/_shared/table.ts';
 import { useI18n } from '../i18n';
 import { OUT_OF_APP_MS, useFairPlay, type TableAlert } from '../lib/fairPlay';
@@ -860,9 +860,12 @@ export function OnlineTable({ r, uid, voice, voiceControl, onLeave, onForfeit, o
   const tourMatch = useTournamentMatch(room.id, room.kind === 'tournament' ? room.tournament_id : null);
   const finalTrophy = tourMatch?.final && view.winner !== null
     ? <FinalTrophy won={view.winner === sideOf(view.rules.mode, mySeat)} tournament={tourMatch.name} pair={view.rules.mode === '2v2'} /> : null;
-  const resultNote = view.winner !== null && (net !== null || finalTrophy) ? (
+  // A public table where I am the only person: a game to pass the time, the server gives nothing for it.
+  const rewarded = earnsRewards(room.kind, r.seats.filter((s) => !s.is_bot && s.user_id).length);
+  const resultNote = view.winner !== null && (net !== null || finalTrophy || !rewarded) ? (
     <>
       {finalTrophy}
+      {!rewarded && <small className="bot-table-note">🤖 {t.botTable}</small>}
       {net !== null && (game.stake > 0 || net !== 0) && (
         <div className={`reward chips ${net >= 0 ? 'up' : 'down'}`}>
           <span>🪙</span><b>{net >= 0 ? '+' : '−'}{Math.abs(net).toLocaleString()}</b>
@@ -942,7 +945,7 @@ export function OnlineTable({ r, uid, voice, voiceControl, onLeave, onForfeit, o
         spectatorChat={showSpecMessages && (watcherCount > 0 || specChat.messages.length > 0) ? <SpectatorChatPreview count={watcherCount} uid={uid} messages={specChat.messages}
           collapsed={specCollapsed} unread={specUnread} onCollapsedChange={setSpecCollapsed} onOpen={() => setSpecOpen(true)}
           onShare={canShare ? () => setShareOpen(true) : undefined} /> : undefined}
-        showXp
+        showXp={rewarded}
       />
       {card && cardStats && (
         <ProfileCard

@@ -54,7 +54,11 @@ type Payload =
   | { kind: 'friend_request' | 'friend_accepted'; name: string }
   | { kind: 'match_ready' | 'match_last_call' | 'checkin_missed' | 'tournament_cancelled'; name: string; code: string }
   | { kind: 'checkin_open' | 'checkin_last' | 'tournament_soon'; name: string; code: string; minutes: number }
-  | { kind: 'prize_won'; name: string; prize: string; claim: string };
+  | { kind: 'prize_won'; name: string; prize: string; claim: string }
+  | { kind: 'friend_table'; from: string; mode: string; stake: number; code: string; ruleset?: string }
+  | { kind: 'night_soon'; name: string; host: string; code: string; minutes: number }
+  | { kind: 'night_now' | 'night_cancelled'; name: string; host: string; code: string }
+  | { kind: 'night_joined'; name: string; night: string; code: string };
 
 interface Message { title: string; body: string; url: string; tag: string; ttl: number }
 
@@ -164,6 +168,40 @@ export function message(p: Payload, lang: 'es' | 'en'): Message | null {
         title: es ? `No hiciste check-in en ${p.name}` : `You didn't check in to ${p.name}`,
         body: es ? 'El torneo empezó sin ti. Te devolvimos la entrada.' : 'It started without you. Your buy-in is back.',
         url: `/?torneo=${encodeURIComponent(p.code)}`, tag: 'checkin', ttl: 3600,
+      };
+    case 'friend_table': {
+      // A friend opened a private table and let their friends know (rare: see announceTable in the game function).
+      const mode = p.ruleset === 'arcade' ? '⚡ Arcade' : MODES[p.mode]?.[lang] ?? p.mode;
+      const stake = p.stake ? `🪙 ${p.stake.toLocaleString('en-US')}` : es ? 'gratis' : 'free';
+      return {
+        title: es ? `${p.from} abrió una mesa` : `${p.from} opened a table`,
+        body: `${mode} · ${stake} · ${es ? 'Toca para sentarte' : 'Tap to sit down'}`,
+        url: `/?sala=${encodeURIComponent(p.code)}`, tag: 'friend-table', ttl: 900,
+      };
+    }
+    case 'night_soon':
+      return {
+        title: es ? `🌙 ${p.name} empieza en ${p.minutes} min` : `🌙 ${p.name} starts in ${p.minutes} min`,
+        body: es ? `La noche de dominó de ${p.host}. Toca para entrar a la mesa.` : `${p.host}'s dominó night. Tap to walk in.`,
+        url: `/?noche=${encodeURIComponent(p.code)}`, tag: 'night', ttl: 900,
+      };
+    case 'night_now':
+      return {
+        title: es ? `🌙 ¡Ya es la hora! ${p.name}` : `🌙 It's time! ${p.name}`,
+        body: es ? `La mesa de ${p.host} te espera. Toca para sentarte.` : `${p.host}'s table is waiting. Tap to sit down.`,
+        url: `/?noche=${encodeURIComponent(p.code)}`, tag: 'night', ttl: 1800,
+      };
+    case 'night_joined':
+      return {
+        title: es ? `${p.name} se apuntó` : `${p.name} is in`,
+        body: es ? `Viene a «${p.night}».` : `Coming to “${p.night}”.`,
+        url: `/?noche=${encodeURIComponent(p.code)}`, tag: 'night-answer', ttl: 3600,
+      };
+    case 'night_cancelled':
+      return {
+        title: es ? `${p.name} se canceló` : `${p.name} was called off`,
+        body: es ? `${p.host} canceló la noche de dominó.` : `${p.host} called off the dominó night.`,
+        url: `/?noche=${encodeURIComponent(p.code)}`, tag: 'night', ttl: 3600,
       };
     case 'tournament_cancelled':
       return {

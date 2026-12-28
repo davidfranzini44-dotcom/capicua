@@ -108,8 +108,31 @@ export const SALAS = [
 export const FRIENDLY = { stake: 0, minBalance: 0 } as const;
 export const salaFor = (stake: number) => (stake === 0 ? FRIENDLY : SALAS.find((s) => s.stake === stake) ?? null);
 
-/** Public tables only fill with bots once at least this many people are seated (no solo XP farming vs bots). */
+/** A chip table that may use bots (todos contra todos) needs this many people in line before they sit down. */
 export const MIN_PEOPLE_FOR_BOT_FILL = 2;
+/** …and how long the first of them has waited. */
+export const CHIP_BOT_FILL_MS = 40_000;
+/**
+ * A free public table doesn't keep anybody waiting: when the first person in line has been
+ * there this long, bots take the empty chairs — even if that person is alone.
+ */
+export const FRIENDLY_BOT_FILL_MS = 20_000;
+
+/**
+ * How long the longest-waiting person in a public line must have waited before bots
+ * complete the table. `null`: this line never gets bots (people only, or not enough people yet).
+ */
+export function botFillWaitMs(mode: Mode, stake: number, people: number): number | null {
+  if (people < 1 || !botsAllowed(mode, stake)) return null;
+  if (stake === 0) return FRIENDLY_BOT_FILL_MS;
+  return people >= Math.max(MIN_PEOPLE_FOR_BOT_FILL, minHumans(mode, stake)) ? CHIP_BOT_FILL_MS : null;
+}
+
+/**
+ * A public table with one person and three bots is a game to pass the time: it earns
+ * nothing (no XP, no record, no chest), so nobody levels up against the bots.
+ */
+export const earnsRewards = (kind: string, people: number) => kind !== 'public' || people >= 2;
 
 export const MODES: Mode[] = ['1v1', '2v2', 'ffa'];
 export const TARGETS = [100, 150, 200] as const;

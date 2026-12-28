@@ -75,7 +75,27 @@ describe('push sender: the Topic header', () => {
     { kind: 'checkin_missed', ...tournament },
     { kind: 'tournament_cancelled', ...tournament },
     { kind: 'prize_won', name: 'Copa del barrio', prize: 'RD$5,000', claim: CHELO },
+    { kind: 'friend_table', from: 'Yuly', mode: '2v2', stake: 0, code: 'QWER', ruleset: 'traditional' },
+    { kind: 'night_soon', name: 'Noche de dominó', host: 'Yuly', code: 'QWERTY', minutes: 15 },
+    { kind: 'night_now', name: 'Noche de dominó', host: 'Yuly', code: 'QWERTY' },
+    { kind: 'night_joined', name: 'Papo', night: 'Noche de dominó', code: 'QWERTY' },
+    { kind: 'night_cancelled', name: 'Noche de dominó', host: 'Yuly', code: 'QWERTY' },
   ];
+
+  it('a friend opening a table and a noche de dominó lead where they should', async () => {
+    const { message } = await sender() as unknown as { message: (p: Record<string, unknown>, lang: 'es' | 'en') => { title: string; body: string; url: string } | null };
+    const table = message({ kind: 'friend_table', from: 'Yuly', mode: '2v2', stake: 0, code: 'QWER' }, 'es')!;
+    expect(table.title).toBe('Yuly abrió una mesa');
+    expect(table.body).toContain('gratis');
+    expect(table.url).toBe('/?sala=QWER');
+    expect(message({ kind: 'friend_table', from: 'Yuly', mode: '2v2', stake: 500, code: 'QWER' }, 'en')!.body).toContain('500');
+    const soon = message({ kind: 'night_soon', name: 'Noche de dominó', host: 'Yuly', code: 'QWERTY', minutes: 15 }, 'es')!;
+    expect(soon.title).toContain('15 min');
+    expect(soon.url).toBe('/?noche=QWERTY');
+    for (const kind of ['night_now', 'night_joined', 'night_cancelled']) {
+      expect(message({ kind, name: 'Papo', night: 'Noche', host: 'Yuly', code: 'QWERTY' }, 'en')!.url).toBe('/?noche=QWERTY');
+    }
+  });
 
   it('gives every kind of notification a topic a push service accepts', async () => {
     const { message, pushTopic } = await sender();

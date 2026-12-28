@@ -16,14 +16,15 @@ import {
   type GameState, type Mode, type Move, type Rules, type Ruleset, type Seat,
 } from '../_shared/domino.ts';
 import {
-  arcadeAllowed, autoAction, autoDelay, botsAllowed, CHEST_SLOTS, chestReward, CHESTS, CHIPS, customMinHumans, customRules, effectiveStake, hasHumanOpponents, rollChest, rushCost, gameXp, LEAVER_XP, levelFromXp, LOBBY, matchRules, MAX_STRIKES,
-  MIN_PEOPLE_FOR_BOT_FILL, minHumans, MODES, needsReadyCheck, payouts, publicState, rivalBonus, roomCode, rulesetOf, RULESETS, salaFor, seatsNeeded, SIDE_BET_KINDS,
+  arcadeAllowed, autoAction, autoDelay, CHEST_SLOTS, chestReward, CHESTS, CHIPS, customMinHumans, customRules, effectiveStake, hasHumanOpponents, rollChest, rushCost, gameXp, LEAVER_XP, levelFromXp, LOBBY, matchRules, MAX_STRIKES,
+  botFillWaitMs, earnsRewards, minHumans, MODES, needsReadyCheck, payouts, publicState, rivalBonus, roomCode, rulesetOf, RULESETS, salaFor, seatsNeeded, SIDE_BET_KINDS,
   sideBetLimit, sideBetMultiplier, sideBetWon, TURN_SECONDS, validateCustom, voiceRoomFor,
-  type ChestKind, type SeatInfo, type SideBetKind,
+  type ChestKind, type CustomSettings, type SeatInfo, type SideBetKind,
 } from '../_shared/table.ts';
+import { NIGHT, NIGHT_CODE, nightState, nightTable, validateNight } from '../_shared/night.ts';
 import {
   afterFeeders, bracketSize, checkInOpen, drawFirstRound, minEntries, noShowOutcome, pairPartners, placementFor, playersPerEntry, prizes, roundCount, TOURNAMENT,
-  tournamentRules, validateTournament, validateTournamentEdit, type PartnerMatching, type Seeding, type TournamentEdit, type TournamentMode,
+  nextWeek, tournamentRules, validateTournament, validateTournamentEdit, type PartnerMatching, type Seeding, type TournamentEdit, type TournamentMode,
 } from '../_shared/tournament.ts';
 import { canUse, chipPrice, lookById } from '../_shared/cosmetics.ts';
 import { pickWeighted, sponsorMatches, validateSponsor } from '../_shared/sponsors.ts';
@@ -78,8 +79,6 @@ async function start() {
 type Tx = postgres.TransactionSql;
 
 const BOT_NAMES = ['Chelo', 'Yuly', 'Papo', 'Nando', 'Kirsy', 'Toño'];
-/** A half-full public table fills its empty chairs with bots after this long in the queue (only where bots are allowed). */
-const BOT_FILL_MS = 40_000;
 /** How many of the longest-waiting players are looked at when picking a table. */
 const MATCH_POOL = 40;
 
@@ -119,6 +118,9 @@ interface TournamentDb {
   /** Migration 20261020000000: a real prize (official, free entry), claimed with an ID check. */
   real_prize: string | null;
   real_prize_second: string | null;
+  /** Migration 20261229000000: an official tournament that comes back every week; `next_id` = next week's, once made. */
+  weekly: boolean;
+  next_id: string | null;
 }
 interface EntryDb { id: string; player1: string; player2: string | null }
 interface MatchDb {
@@ -427,9 +429,9 @@ async function tryMatch(tx: Tx, stake: number, mode: Mode, ruleset: Ruleset): Pr
   // Chip tables never seat people who know each other: they could pass each other their tiles.
   const known = stake > 0 ? await knownPairs(tx, pool.map((r) => r.user_id)) : new Set<string>();
   const rows = pickGroup(pool, need, (a, b) => known.has(pairKey(a.user_id, b.user_id)));
-  const canFill = botsAllowed(mode, stake)
-    && rows.length >= Math.max(MIN_PEOPLE_FOR_BOT_FILL, minHumans(mode, stake))
-    && Math.max(0, ...rows.map((r) => Number(r.waited_ms))) >= BOT_FILL_MS;
+  // Bots complete the table once the first in line has waited long enough (a free table: even alone).
+  const fillAfter = botFillWaitMs(mode, stake, rows.length);
+  const canFill = fillAfter !== null && Math.max(0, ...rows.map((r) => Number(r.waited_ms))) >= fillAfter;
   if (rows.length < need && !canFill) return null;
 
   // Shuffle so people who queue together don't land in predictable seats.
@@ -439,7 +441,8 @@ async function tryMatch(tx: Tx, stake: number, mode: Mode, ruleset: Ruleset): Pr
   const room = await insertRoom(tx, {
     kind: 'public', mode, rules: matchRules(mode, ruleset), stake, turnSeconds: ruleset === 'arcade' ? TURN_SECONDS.arcade : TURN_SECONDS.public,
     visibility: 'private', host: null, phase: ready ? 'ready' : 'countdown',
-    phaseMs: ready ? LOBBY.readyMs : LOBBY.countdownMs,
+    // One person and bots: nobody else to wait for, the table starts right away.
+    phaseMs: ready ? LOBBY.readyMs : humans.length === 1 ? LOBBY.allReadyMs : LOBBY.countdownMs,
   });
   // Humans take seats 0,1,2… so the first two always sit on different sides.
   const botLevel = Math.round(levels.reduce((a, b) => a + b, 0) / levels.length);
@@ -600,6 +603,12 @@ async function settle(tx: Tx, room: RoomDb, game: GameDb, end: GameState, seats:
   }
 
   const order = standings(end.scores);
+  if (!earnsRewards(room.kind, humansOf(seats).length)) {
+    // One person against the bots at a public table: a game to pass the time, nothing to earn or lose.
+    await tx`update games set settled = true where id = ${game.id}`;
+    await tx`update rooms set phase = 'finished', updated_at = now() where id = ${room.id}`;
+    return;
+  }
   if (isArcade(end.rules)) {
     // Arcade results are kept apart: no XP, Traditional stats, missions or chests until Arcade has its own rewards.
     for (const s of humansOf(seats)) {
@@ -796,11 +805,13 @@ async function startTournament(tx: Tx, t: TournamentDb, by: 'host' | 'clock' | '
     for (const e of entries) for (const p of playersOf(e)) await refundBuyIn(tx, t, p);
     await tx`update tournaments set phase = 'cancelled', cancel_reason = 'not_enough' where id = ${t.id}`;
     for (const p of [...entries.flatMap(playersOf), ...dropped]) await notify(tx, p, { kind: 'tournament_cancelled', name: t.name, code: t.code });
+    await spawnNextWeek(tx, t);
     return;
   }
   for (const p of dropped) await notify(tx, p, { kind: 'checkin_missed', name: t.name, code: t.code });
   const rounds = roundCount(entries.length);
   await tx`update tournaments set phase = 'playing', rounds = ${rounds}, started_at = now() where id = ${t.id}`;
+  await spawnNextWeek(tx, t);
   // The first round: fixed matches (an admin's first, then players' picks in a 'pick'
   // tournament) and everyone else drawn or seeded by XP (a pair counts both players' XP).
   const strength = await tx<{ id: string; xp: number }[]>`
@@ -994,6 +1005,128 @@ interface ClaimDb {
   didit_status: string | null; verified_name: string | null; claim_by: Date;
 }
 
+// ---------- noche de dominó ----------
+
+interface NightDb {
+  id: string; code: string; host: string; name: string; mode: Mode; starts_at: Date;
+  room_id: string | null; reminded: number; cancelled_at: Date | null;
+}
+
+async function nightByCode(q: Tx | postgres.Sql, code: unknown, lock = false): Promise<NightDb> {
+  const c = String(code ?? '').trim().toUpperCase();
+  if (!NIGHT_CODE.test(c)) throw new HttpError(404, 'night_not_found');
+  const [n] = lock
+    ? await q<NightDb[]>`select * from game_nights where code = ${c} for update`
+    : await q<NightDb[]>`select * from game_nights where code = ${c}`;
+  if (!n) throw new HttpError(404, 'night_not_found');
+  return n;
+}
+
+/** The night's table, while it is still a table somebody could sit at or watch. */
+async function nightTableOf(q: Tx | postgres.Sql, n: NightDb) {
+  if (!n.room_id) return null;
+  const [r] = await q`
+    select r.code, r.phase, r.mode, (select count(*)::int from room_seats x where x.room_id = r.id) as seated
+    from rooms r where r.id = ${n.room_id}`;
+  if (!r || r.phase === 'finished') return null;
+  return { code: r.code as string, phase: r.phase as RoomDb['phase'], seated: r.seated as number, seats: seatsOf(r.mode as Mode).length };
+}
+
+/** What the night's screen shows to someone signed in. */
+async function nightView(q: Tx | postgres.Sql, n: NightDb, uid: string) {
+  const guests = await q<{ user_id: string; going: boolean; name: string; avatar_url: string | null }[]>`
+    select g.user_id, g.going, p.display_name as name, p.avatar_url
+    from game_night_guests g join profiles p on p.id = g.user_id
+    where g.night_id = ${n.id} order by g.answered_at, g.user_id`;
+  const [host] = await q`select display_name as name from profiles where id = ${n.host}`;
+  const startsAt = new Date(n.starts_at).getTime();
+  const mine = guests.find((g) => g.user_id === uid);
+  return {
+    code: n.code, name: n.name, mode: n.mode, startsAt, host: (host?.name as string | undefined) ?? '', isHost: uid === n.host,
+    cancelled: !!n.cancelled_at, state: nightState(startsAt, Date.now()),
+    going: guests.filter((g) => g.going).map((g) => ({ id: g.user_id, name: g.name, avatar: g.avatar_url })),
+    declined: guests.filter((g) => !g.going).length,
+    me: (mine ? (mine.going ? 'going' : 'no') : null) as 'going' | 'no' | null,
+    table: n.cancelled_at ? null : await nightTableOf(q, n),
+  };
+}
+
+/**
+ * What a night's link (…/?noche=ABCDEF) leads to, for someone who hasn't signed in yet (and for
+ * the picture WhatsApp shows with the link). Like peekInvite, it needs no account and names nobody
+ * but the host.
+ */
+export async function peekNight({ code }: { code?: unknown }) {
+  const n = await nightByCode(sql, code);
+  const [row] = await sql`
+    select p.display_name as host, (select count(*)::int from game_night_guests g where g.night_id = ${n.id} and g.going) as going
+    from profiles p where p.id = ${n.host}`;
+  const startsAt = new Date(n.starts_at).getTime();
+  return {
+    code: n.code, name: n.name, mode: n.mode as string, startsAt, host: (row?.host as string | undefined) ?? '',
+    going: (row?.going as number | undefined) ?? 0, cancelled: !!n.cancelled_at, state: nightState(startsAt, Date.now()),
+  };
+}
+
+// ---------- «Fulano abrió una mesa» ----------
+
+/** Rare on purpose: the same friend hears about the same player's tables once in a while, and few a day from anyone. */
+const TABLE_NOTICE = { pairHours: 3, perDay: 4, max: 40 };
+
+/**
+ * Tell this player's friends' phones that a table is open. Only friends who want these notices,
+ * have a phone subscribed, aren't in the middle of a game, and haven't been told too much lately.
+ * Returns how many were told.
+ */
+async function announceTable(tx: Tx, uid: string, from: string, room: { code: string }, c: CustomSettings, skip?: string) {
+  const friends = await tx<{ id: string }[]>`
+    select p.id
+    from friendships f
+    join profiles p on p.id = case when f.user_a = ${uid} then f.user_b else f.user_a end
+    where (f.user_a = ${uid} or f.user_b = ${uid}) and f.status = 'accepted'
+      and p.friend_table_notices and (p.banned_until is null or p.banned_until <= now())
+      ${skip ? tx`and p.id <> ${skip}` : tx``}
+      and exists (select 1 from push_subscriptions s where s.user_id = p.id)
+      and not exists (
+        select 1 from friend_table_notices x
+        where x.from_user = ${uid} and x.to_user = p.id and x.sent_at > now() - ${TABLE_NOTICE.pairHours} * interval '1 hour')
+      and (select count(*) from friend_table_notices x where x.to_user = p.id and x.sent_at > now() - interval '24 hours') < ${TABLE_NOTICE.perDay}
+      and not exists (
+        select 1 from room_seats rs join rooms r on r.id = rs.room_id
+        where rs.user_id = p.id and r.phase = 'playing' and not rs.forfeited and not rs.left_game)
+    order by p.id limit ${TABLE_NOTICE.max}`;
+  for (const f of friends) {
+    await tx`
+      insert into friend_table_notices (from_user, to_user) values (${uid}, ${f.id})
+      on conflict (from_user, to_user) do update set sent_at = now()`;
+    await notify(tx, f.id, { kind: 'friend_table', from, mode: c.mode, stake: c.stake, code: room.code, ruleset: c.ruleset ?? 'traditional' });
+  }
+  return friends.length;
+}
+
+/**
+ * A weekly official tournament has left the lobby (it started, or the clock called it off for
+ * lack of people): the same tournament goes on the board for the week after. Never in the way
+ * of the one that is starting — if this fails the series just stops, and an admin makes the next.
+ */
+async function spawnNextWeek(tx: Tx, t: TournamentDb) {
+  if (!t.weekly || !t.official || !t.starts_at || t.next_id) return;
+  const at = new Date(nextWeek(new Date(t.starts_at).getTime()));
+  await tx.savepoint(async (sp) => {
+    let next: { id: string } | undefined;
+    for (let i = 0; i < 8 && !next; i++) {
+      [next] = await sp<{ id: string }[]>`
+        insert into tournaments (code, name, host, mode, size, buy_in, rules, turn_seconds, seeding, partner_matching,
+                                 visibility, official, featured, prize, pot, description, real_prize, real_prize_second, starts_at, weekly)
+        select ${roomCode(Math.random, TOURNAMENT.codeLength)}, name, host, mode, size, buy_in, rules, turn_seconds, seeding, partner_matching,
+               visibility, official, featured, prize, prize, description, real_prize, real_prize_second, ${at}, true
+        from tournaments where id = ${t.id}
+        on conflict (code) do nothing returning id`;
+    }
+    if (next) await sp`update tournaments set next_id = ${next.id} where id = ${t.id}`;
+  }).catch((e) => console.error('spawnNextWeek', e));
+}
+
 const appSecret = async (key: string): Promise<string | null> =>
   ((await sql`select value from app_secrets where key = ${key}`)[0]?.value as string | undefined) ?? null;
 /** Saved by the admin in Admin → Premios (or DIDIT_API_KEY in the function's environment). */
@@ -1110,7 +1243,7 @@ export const handlers = {
    * sends the table to a friend in the same step — the table is only opened if the invite
    * can go out, so a failed invite never leaves an empty table behind.
    */
-  async create_custom(uid: string, { settings, switchTable = false, invite }: { settings: unknown; switchTable?: SwitchTable; invite?: string }) {
+  async create_custom(uid: string, { settings, switchTable = false, invite, announce = false }: { settings: unknown; switchTable?: SwitchTable; invite?: string; announce?: boolean }) {
     const c = validateCustom((settings ?? {}) as never);
     if (!c) throw new HttpError(400, 'bad_settings');
     return await sql.begin(async (tx) => {
@@ -1127,7 +1260,9 @@ export const handlers = {
       });
       await tx`insert into room_seats (room_id, seat, user_id, name, level, ready) values (${room.id}, 0, ${uid}, ${p.display_name}, ${p.level}, true)`;
       const invited = invite ? (await sendInvite(tx, uid, invite, { roomId: room.id })).sent : false;
-      return { roomId: room.id, code: room.code, invited };
+      // «Fulano abrió una mesa»: the host's friends' phones, when the host left that switch on.
+      const told = announce === true ? await announceTable(tx, uid, p.display_name, room, c, invite) : 0;
+      return { roomId: room.id, code: room.code, invited, told };
     });
   },
 
@@ -1512,6 +1647,137 @@ export const handlers = {
 
   // --- tournaments ---
 
+  // --- noche de dominó ---
+
+  /** Set a table for a day and an hour. The host is the first one on the list. */
+  async night_create(uid: string, { settings }: { settings: unknown }) {
+    const s = validateNight((settings ?? {}) as never);
+    if (!s) throw new HttpError(400, 'bad_settings');
+    return await sql.begin(async (tx) => {
+      await me(tx, uid);
+      await notBanned(tx, uid);
+      const [{ n }] = await tx`select count(*)::int as n from game_nights where host = ${uid} and cancelled_at is null and starts_at > now()`;
+      if (n >= NIGHT.maxUpcoming) throw new HttpError(409, 'too_many_nights');
+      let night: { id: string; code: string } | undefined;
+      for (let i = 0; i < 8 && !night; i++) {
+        [night] = await tx<{ id: string; code: string }[]>`
+          insert into game_nights (code, host, name, mode, starts_at)
+          values (${roomCode(Math.random, NIGHT.codeLength)}, ${uid}, ${s.name}, ${s.mode}, ${new Date(s.startsAt)})
+          on conflict (code) do nothing returning id, code`;
+      }
+      if (!night) throw new HttpError(503, 'no_code_available');
+      await tx`insert into game_night_guests (night_id, user_id, going) values (${night.id}, ${uid}, true)`;
+      return { code: night.code };
+    });
+  },
+
+  async night_peek(uid: string, { code }: { code: string }) {
+    return await nightView(sql, await nightByCode(sql, code), uid);
+  },
+
+  /** «Me apunto» / «No puedo». The first yes from somebody tells the host. */
+  async night_answer(uid: string, { code, going }: { code: string; going?: boolean }) {
+    return await sql.begin(async (tx) => {
+      const n = await nightByCode(tx, code, true);
+      if (n.cancelled_at) throw new HttpError(409, 'night_cancelled');
+      if (nightState(new Date(n.starts_at).getTime(), Date.now()) === 'over') throw new HttpError(409, 'night_over');
+      const yes = going !== false;
+      // The host doesn't say no to their own night: they call it off.
+      if (n.host === uid && !yes) throw new HttpError(409, 'host_cancels');
+      const p = await me(tx, uid);
+      await notBanned(tx, uid);
+      const [before] = await tx`select going from game_night_guests where night_id = ${n.id} and user_id = ${uid}`;
+      if (!before) {
+        const [{ total }] = await tx`select count(*)::int as total from game_night_guests where night_id = ${n.id}`;
+        if (total >= NIGHT.maxGuests) throw new HttpError(409, 'night_full');
+      }
+      await tx`
+        insert into game_night_guests (night_id, user_id, going) values (${n.id}, ${uid}, ${yes})
+        on conflict (night_id, user_id) do update set going = excluded.going, answered_at = now()`;
+      if (yes && !before && n.host !== uid) await notify(tx, n.host, { kind: 'night_joined', name: p.display_name, night: n.name, code: n.code });
+      return await nightView(tx, n, uid);
+    });
+  },
+
+  /**
+   * Walk in. From 15 minutes before the hour the first person opens the night's table (a free
+   * private table with the usual rules) and everyone after sits at it; when it is full or already
+   * playing, the next one opens another. `switchTable` as in join_room.
+   */
+  async night_open(uid: string, { code, switchTable = false }: { code: string; switchTable?: SwitchTable }): Promise<{ roomId: string; opened: boolean }> {
+    const res = await sql.begin(async (tx): Promise<{ roomId: string } | { join: string }> => {
+      const n = await nightByCode(tx, code, true);
+      if (n.cancelled_at) throw new HttpError(409, 'night_cancelled');
+      const state = nightState(new Date(n.starts_at).getTime(), Date.now());
+      if (state !== 'open') throw new HttpError(409, state === 'over' ? 'night_over' : 'night_not_open');
+      const p = await me(tx, uid);
+      await notBanned(tx, uid);
+      if (n.room_id) {
+        const [r] = await tx`
+          select r.code, r.phase, r.mode, (select count(*)::int from room_seats x where x.room_id = r.id) as seated,
+                 exists (select 1 from room_seats x where x.room_id = r.id and x.user_id = ${uid}) as mine
+          from rooms r where r.id = ${n.room_id}`;
+        // My own chair, or a chair still free at the night's table: that's the one.
+        if (r && (r.mine || (r.phase === 'lobby' && r.seated < seatsOf(r.mode as Mode).length))) return { join: r.code as string };
+      }
+      // Nobody has opened it yet, or that table is full or already playing: a new one.
+      const c = validateCustom(nightTable(n.mode));
+      if (!c) throw new HttpError(500, 'server_error');
+      await freeUp(tx, uid, switchTable);
+      await tx`delete from queue where user_id = ${uid}`;
+      const room = await insertRoom(tx, {
+        kind: 'custom', mode: c.mode, rules: customRules(c), stake: 0, turnSeconds: c.turnSeconds,
+        visibility: 'private', host: uid, phase: 'lobby', phaseMs: null,
+      });
+      await tx`insert into room_seats (room_id, seat, user_id, name, level, ready) values (${room.id}, 0, ${uid}, ${p.display_name}, ${p.level}, true)`;
+      await tx`update game_nights set room_id = ${room.id} where id = ${n.id}`;
+      // Walking in is an answer too.
+      await tx`
+        insert into game_night_guests (night_id, user_id, going) values (${n.id}, ${uid}, true)
+        on conflict (night_id, user_id) do update set going = true`;
+      return { roomId: room.id };
+    });
+    if ('roomId' in res) return { roomId: res.roomId, opened: true };
+    const joined = await handlers.join_room(uid, { code: res.join, switchTable });
+    await sql`
+      insert into game_night_guests (night_id, user_id, going)
+      select id, ${uid}, true from game_nights where code = ${String(code).trim().toUpperCase()}
+      on conflict (night_id, user_id) do update set going = true`.catch((e) => console.error('night_open guest', e));
+    return { roomId: joined.roomId, opened: false };
+  },
+
+  /** The host calls it off: everyone who was coming is told. */
+  async night_cancel(uid: string, { code }: { code: string }) {
+    return await sql.begin(async (tx) => {
+      const n = await nightByCode(tx, code, true);
+      if (n.host !== uid && !(await isAdmin(tx, uid))) throw new HttpError(403, 'host_only');
+      if (n.cancelled_at) return { ok: true };
+      await tx`update game_nights set cancelled_at = now() where id = ${n.id}`;
+      const [host] = await tx`select display_name as name from profiles where id = ${n.host}`;
+      const coming = await tx<{ user_id: string }[]>`select user_id from game_night_guests where night_id = ${n.id} and going and user_id <> ${uid}`;
+      for (const g of coming) await notify(tx, g.user_id, { kind: 'night_cancelled', name: n.name, host: host?.name ?? '', code: n.code });
+      return { ok: true };
+    });
+  },
+
+  /** The nights I set or said yes to that haven't passed (the home screen's card). */
+  async my_nights(uid: string) {
+    const rows = await sql`
+      select n.code, n.name, n.mode, extract(epoch from n.starts_at) * 1000 as starts_ms, n.host, p.display_name as host_name,
+             (select count(*)::int from game_night_guests x where x.night_id = n.id and x.going) as going
+      from game_nights n join profiles p on p.id = n.host
+      where n.cancelled_at is null and n.starts_at > now() - ${NIGHT.openForMs} * interval '1 millisecond'
+        and (n.host = ${uid} or exists (select 1 from game_night_guests g where g.night_id = n.id and g.user_id = ${uid} and g.going))
+      order by n.starts_at limit 10`;
+    return {
+      nights: rows.map((r) => ({
+        code: r.code as string, name: r.name as string, mode: r.mode as Mode, startsAt: Math.round(Number(r.starts_ms)),
+        host: r.host_name as string, isHost: r.host === uid, going: r.going as number,
+        state: nightState(Math.round(Number(r.starts_ms)), Date.now()),
+      })),
+    };
+  },
+
   /**
    * Private (code or invite) or public (listed for anyone). An admin's official one: "Capicúa"
    * organizes it — the admin isn't entered and pays nothing — and the house prize starts the pot.
@@ -1549,7 +1815,7 @@ export const handlers = {
       t.pot = Number(t.pot);
       if (s.startsAt) {
         t.starts_at = new Date(s.startsAt);
-        await tx`update tournaments set starts_at = ${t.starts_at} where id = ${t.id}`;
+        await tx`update tournaments set starts_at = ${t.starts_at}, weekly = ${official && !!s.weekly} where id = ${t.id}`;
       }
       if (official) return { id: t.id, code: t.code };
       await tx`insert into tournament_entries (tournament_id, player1) values (${t.id}, ${uid})`;
@@ -1745,9 +2011,16 @@ export const handlers = {
         const second = first ? (c.realPrizeSecond !== undefined ? c.realPrizeSecond || null : t.real_prize_second) : null;
         await tx`update tournaments set real_prize = ${first}, real_prize_second = ${second} where id = ${t.id}`;
       }
+      if (c.weekly !== undefined) {
+        // Every week at this hour: official tournaments only, and it needs an hour.
+        const hasTime = c.startsAt !== undefined ? c.startsAt !== null : !!t.starts_at;
+        if (c.weekly && (!t.official || !hasTime)) throw new HttpError(409, 'not_official');
+        await tx`update tournaments set weekly = ${c.weekly} where id = ${t.id}`;
+      }
       if (c.startsAt !== undefined) {
         const at = c.startsAt === null ? null : new Date(c.startsAt);
-        await tx`update tournaments set starts_at = ${at}, reminded = 0 where id = ${t.id}`;
+        // No hour, no "every week".
+        await tx`update tournaments set starts_at = ${at}, reminded = 0, weekly = weekly and ${at !== null} where id = ${t.id}`;
         await tx`delete from tournament_checkins where tournament_id = ${t.id}`;
         if (at && checkInOpen(at.getTime(), Date.now()) && (await signedUp(tx, t.id)).includes(uid)) {
           await tx`insert into tournament_checkins (tournament_id, user_id) values (${t.id}, ${uid}) on conflict do nothing`;

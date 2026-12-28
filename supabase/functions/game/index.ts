@@ -3,7 +3,7 @@
 
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import { clientIp } from '../_shared/fairplay.ts';
-import { cronTick, forgetDb, handlers, HttpError, peekInvite, ready, recordNetwork } from './handlers.ts';
+import { cronTick, forgetDb, handlers, HttpError, peekInvite, peekNight, ready, recordNetwork } from './handlers.ts';
 import { connectionLost, resetDb } from './db.ts';
 
 const cors = {
@@ -65,10 +65,10 @@ Deno.serve(async (req) => {
     }
     const body = await req.json().catch(() => ({}));
     const action = String(body?.action ?? '');
-    // The one thing a visitor without an account may ask: what an invite link leads to.
-    if (action === 'invite_peek') {
+    // The one thing a visitor without an account may ask: what an invite link leads to (a table's, or a noche de dominó's).
+    if (action === 'invite_peek' || action === 'night_look') {
       try {
-        return json(await withDeadline((async () => { await ready(); return await peekInvite(body); })()));
+        return json(await withDeadline((async () => { await ready(); return action === 'night_look' ? await peekNight(body) : await peekInvite(body); })()));
       } catch (e) {
         if (e instanceof Deadline) { dropConnection(); return json({ error: 'busy' }, 503); }
         throw e;

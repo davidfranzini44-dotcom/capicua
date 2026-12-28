@@ -394,6 +394,7 @@ html[data-look=patio] .reward.chips.up b { color: var(--p-goD); }
 html[data-look=patio] .reward.chips.down b { color: #b3261e; }
 html[data-look=patio] .reward.chest b { font: 800 .8rem/1.2 var(--p-num); }
 html[data-look=patio] .bet-won { color: var(--p-goD); font-family: var(--p-num); font-weight: 800; }
+html[data-look=patio] .bot-table-note { color: var(--p-soft); font-family: var(--p-label); font-weight: 800; }
 html[data-look=patio] .gameover .sponsor-credit { color: var(--p-soft); }
 html[data-look=patio] .gameover .sponsor-credit b { color: var(--p-ink); }
 html[data-look=patio] .gameover .sheet-actions { width: 100%; }
