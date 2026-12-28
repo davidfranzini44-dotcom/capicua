@@ -37,7 +37,7 @@ import type { Sfx } from '../lib/tableFx';
 import { LookContext, type LookState } from '../lib/look';
 import { SocialContext, type Friend, type Invite, type Social } from '../lib/social';
 import type { InvitePeek } from '../lib/inviteLink';
-import { FriendsSection, InviteFriendsSheet, InviteToast, PushRow, QuickInviteSheet } from '../ui/Friends';
+import { FriendsSection, InviteFriendsSheet, InviteToast, PushRow, QuickInviteSheet, TableNoticesRow } from '../ui/Friends';
 import { MissionsSheet } from '../ui/Missions';
 import type { Missions, Mission } from '../lib/missions';
 import type { Push } from '../lib/push';
@@ -1379,6 +1379,10 @@ function Screen({ s }: { s: string }) {
     // "Activa los avisos" — push-prompt (off), push-prompt-denied, push-prompt-install, push-prompt-on.
     const state = (s.slice('push-prompt-'.length) || 'off') as Push['state'];
     return <PushPromptSheet push={fakePush(s === 'push-prompt' ? 'off' : state)} onInstall={noop} onClose={noop} />;
+  }
+  // Settings with the switch for «Fulano abrió una mesa».
+  if (s === 'settings-avisos') {
+    return <SettingsSheet onClose={noop} extra={<><PushRow push={fakePush('on')} /><TableNoticesRow uid="me" /></>} />;
   }
   if (s === 'settings-push') {
     return <SettingsSheet onClose={noop} extra={<><PushRow push={fakePush('off')} /><PushRow push={fakePush('install')} /></>} />;
