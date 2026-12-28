@@ -819,11 +819,11 @@ function Screen({ s }: { s: string }) {
       <TableView view={publicState(g)} myHand={[]} mySeat={0} names={['', 'Yokasta', 'Robert', 'Kirsy']} onPlay={noop} onNextHand={noop} onExit={noop}
         chat={{}} onChat={noop} showXp
         resultNote={<><div className="reward chips up"><span>🪙</span><b>+1,000</b></div>
-          <div className="reward chest"><ChestArtPreview /><b>Cofre de plata</b></div>
-          {s.includes('aviso') && <PushNudge uid="me" where="result" why={strings('es').push.nudgeGame} push={fakePush('off')} />}</>}
+          <div className="reward chest"><ChestArtPreview /><b>Cofre de plata</b></div></>}
         endActions={<><button className="btn primary">Jugar otra</button>
           {won && <ShareResultButton view={publicState(g)} mySeat={0} name={(seat) => ['Wilfri', 'Yokasta', 'Robert', 'Kirsy'][seat]} />}
-          <button className="btn ghost">Salir</button></>}
+          <button className="btn ghost">Salir</button>
+          {s.includes('aviso') && <PushNudge uid="me" where="result" why={strings('es').push.nudgeGame} push={fakePush('off')} />}</>}
         sponsor={sponsored ? FAKE_SPONSOR : undefined} onSponsorTap={sponsored ? noop : undefined} />
     );
   }

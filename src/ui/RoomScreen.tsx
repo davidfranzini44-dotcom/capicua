@@ -883,33 +883,38 @@ export function OnlineTable({ r, uid, voice, voiceControl, onLeave, onForfeit, o
         </div>
       )}
       {wonBets.map((b) => <small key={b.kind} className="bet-won">✓ {t.betWon}: {t.bets[b.kind][room.mode === '2v2' ? 'team' : 'solo']} +{b.payout.toLocaleString()}</small>)}
-      {/* A game just ended: the moment «un amigo abrió una mesa» means something. */}
-      {me && <PushNudge uid={uid} where="result" why={t.push.nudgeGame} />}
     </>
   ) : null;
+  // A game just ended: the moment «un amigo abrió una mesa» means something. Under the buttons,
+  // so it never pushes «Jugar otra» further down the screen.
+  const askPush = me && view.winner !== null ? <PushNudge uid={uid} where="result" why={t.push.nudgeGame} /> : null;
 
   const endActions = room.kind === 'tournament' ? (
     <>
       {onTournament && <button className="btn primary" onClick={onTournament}>{finalTrophy ? t.tour.seeTrophy : `🏆 ${t.tour.back}`}</button>}
       <button className="btn ghost" onClick={onLeave}>{t.exit}</button>
+      {askPush}
     </>
   ) : room.kind === 'public' ? (
     <>
       <button className="btn primary" onClick={onPlayAnother}>{t.playAnother}</button>
       {shareResult}
       <button className="btn ghost" onClick={onLeave}>{t.exit}</button>
+      {askPush}
     </>
   ) : isHost ? (
     <>
       <button className="btn primary" onClick={() => api('rematch', { roomId: room.id }).catch((e) => setError(errText(e)))}>{t.rematch}</button>
       {shareResult}
       <button className="btn ghost" onClick={onLeave}>{t.leave}</button>
+      {askPush}
     </>
   ) : (
     <>
       <p className="fine">{t.waitingRematch}</p>
       {shareResult}
       <button className="btn ghost" onClick={onLeave}>{t.leave}</button>
+      {askPush}
     </>
   );
 

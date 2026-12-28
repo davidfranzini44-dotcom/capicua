@@ -13,7 +13,11 @@
 .ask-push .ask-push-on { flex: none; padding: 9px 14px; font-size: .9rem; white-space: nowrap; }
 .ask-push-x { flex: none; width: 30px; height: 30px; border: 0; border-radius: 50%; background: none; color: var(--muted); font-size: .9rem; display: grid; place-items: center; }
 .ask-push.done { justify-content: center; font-weight: 700; font-size: .9rem; padding: 11px 12px; }
-.go-rewards .ask-push { margin-top: 2px; }
+/* After a game it goes under the buttons, on a line of its own. */
+.sheet-actions:has(.ask-push) { flex-wrap: wrap; }
+.sheet-actions > .ask-push { flex: 1 1 100%; order: 9; margin-top: 2px; }
+/* …and its own button stays its own size (the row's buttons are told to stretch). */
+html .sheet-actions .ask-push .btn.ask-push-on, html[data-look=patio] .gameover .sheet-actions .ask-push .btn.ask-push-on { flex: none; min-height: 0; font-size: .9rem; }
 
 /* ---------- «Avisar a mis amigos» and the other ways to play with friends ---------- */
 .announce-check { display: flex; align-items: flex-start; gap: 10px; width: 100%; text-align: left; cursor: pointer; font-weight: 700; font-size: .9rem; line-height: 1.25; }
