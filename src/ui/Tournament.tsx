@@ -201,6 +201,14 @@ export function TournamentForm({ profile, guest, official = false, onBack, onCre
         <p className={`fine left tour-when ${startOk ? '' : 'error'}`}>
           🕘 {startOk ? t.tour.startsAt.replace('{when}', whenText(startsAt, lang, t)) : t.errors.bad_settings}
         </p>
+        {official && (
+          <>
+            <label className="tour-check">
+              <input type="checkbox" checked={!!s.weekly} onChange={(e) => set('weekly', e.target.checked)} /> 🔁 {t.tour.weeklyLbl}
+            </label>
+            {s.weekly && <p className="fine left">{t.tour.weeklyHint}</p>}
+          </>
+        )}
         <p className="fine left">{t.tour.checkInRule}</p>
         <p className="fine left">{t.tour.minPeople}</p>
         {(s.buyIn > 0 || (s.prize ?? 0) > 0) && <p className="fine left">🪙 {t.tour.potRule}</p>}
@@ -377,6 +385,7 @@ export function TournamentView(p: TournamentViewProps) {
   const admin = !!p.admin;
   const canManage = isHost || admin;
   const [editing, setEditing] = useState(false);
+  const weekly = useWeekly(tour.official ? tour.id : undefined);
   const mine = entries.find((e) => e.player1 === uid || e.player2 === uid) ?? null;
   const people = entries.reduce((n, e) => n + (e.player2 ? 2 : 1), 0);
   const capacity = tour.size * playersPerEntry(tour.mode);
@@ -402,7 +411,7 @@ export function TournamentView(p: TournamentViewProps) {
     <>
       <header className="lobby-title">
         <h2>🏆 {tour.name}</h2>
-        {tour.official && <p className="tour-official">{t.tour.officialBy}</p>}
+        {tour.official && <p className="tour-official">{t.tour.officialBy}{weekly ? ` · 🔁 ${t.tour.weeklyBadge}` : ''}</p>}
         <div className="rule-chips">
           <span className={`phase-chip ${tour.phase}`}>{t.tour.phase[tour.phase]}</span>
           {!tour.official && <span>{t.tour.vis[tour.visibility ?? 'private']}</span>}
@@ -638,6 +647,22 @@ function PartnerMatchingPicker({ value, onChange }: { value: PartnerMatching; on
   );
 }
 
+/**
+ * Does this tournament come back every week? Asked apart from the rest of its row (the column is
+ * new: on a database without it the answer is simply "unknown" and nothing about it shows).
+ */
+function useWeekly(id: string | undefined): boolean | null {
+  const [weekly, setWeekly] = useState<boolean | null>(null);
+  useEffect(() => {
+    if (!id) return;
+    let on = true;
+    supabase.from('tournaments').select('weekly').eq('id', id).maybeSingle()
+      .then(({ data, error }) => { if (on) setWeekly(error || !data ? null : !!(data as { weekly?: boolean }).weekly); });
+    return () => { on = false; };
+  }, [id]);
+  return weekly;
+}
+
 /** Before the start: the host edits the settings (never the matches); an admin also the size. */
 function EditTournamentSheet({ tour, admin, busy, onSave, onClose }: {
   tour: TournamentRow; admin: boolean; busy?: boolean; onSave: (c: TournamentEdit) => void; onClose: () => void;
@@ -655,6 +680,10 @@ function EditTournamentSheet({ tour, admin, busy, onSave, onClose }: {
   const [realPrize, setRealPrize] = useState(tour.real_prize ?? '');
   const [realPrizeSecond, setRealPrizeSecond] = useState(tour.real_prize_second ?? '');
   const realPrizeOk = admin && tour.official && tour.buy_in === 0;
+  // «Repetir cada semana» (admin, official): asked of the server by itself, so an older database just hides the switch.
+  const wasWeekly = useWeekly(admin && tour.official ? tour.id : undefined);
+  const [weekly, setWeekly] = useState<boolean | null>(null);
+  const weeklyNow = weekly ?? wasWeekly;
   // The start: as it is, minutes from now, or a time typed in.
   const [startIn, setStartIn] = useState<'keep' | number | 'custom'>('keep');
   const [custom, setCustom] = useState(() => localInput(tour.starts_at ? new Date(tour.starts_at).getTime() : Date.now() + 60 * 60_000));
@@ -676,6 +705,7 @@ function EditTournamentSheet({ tour, admin, busy, onSave, onClose }: {
     if (realPrizeOk && realPrize.trim() !== (tour.real_prize ?? '')) c.realPrize = realPrize;
     if (realPrizeOk && realPrizeSecond.trim() !== (tour.real_prize_second ?? '')) c.realPrizeSecond = realPrizeSecond;
     if (startsAt !== null) c.startsAt = startIn === 'custom' ? new Date(custom).getTime() : Date.now() + (startIn as number) * 60_000;
+    if (wasWeekly !== null && weekly !== null && weekly !== wasWeekly) c.weekly = weekly;
     if (Object.keys(c).length) onSave(c);
     else onClose();
   };
@@ -726,6 +756,14 @@ function EditTournamentSheet({ tour, admin, busy, onSave, onClose }: {
             : tour.starts_at ? t.tour.startsAt.replace('{when}', whenText(new Date(tour.starts_at).getTime(), lang, t)) : t.tour.manualStart}
         </p>
         {startsAt !== null && <p className="fine left">{t.tour.recheckIn}</p>}
+        {weeklyNow !== null && (tour.starts_at || startsAt !== null) && (
+          <>
+            <label className="tour-check">
+              <input type="checkbox" checked={weeklyNow} onChange={(e) => setWeekly(e.target.checked)} /> 🔁 {t.tour.weeklyLbl}
+            </label>
+            {weeklyNow && <p className="fine left">{t.tour.weeklyHint}</p>}
+          </>
+        )}
         <label className="label">{t.targetLbl}</label>
         <Seg value={target} options={[[100, '100'], [150, '150'], [200, '200']]} onChange={setTarget} />
         <label className="label">{t.turnTimerLbl}</label>

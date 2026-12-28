@@ -19,7 +19,10 @@ import { EmailCodeForm, SaveAccountSheet, type EmailFormStart } from './EmailSig
 import { useChests } from '../lib/useChests';
 import { ChestSlots } from './Chests';
 import { useInstall } from '../lib/install';
-import { ArcadeSheet, GameShell, HomeTab, InstallSheet, ModeSheet, SettingsSheet, shareGame, Sheet, SHOP_OPEN, TopBar, type Tab } from './MainScreen';
+import { ArcadeSheet, GameShell, HomeTab, InstallSheet, ModeSheet, MoreModesSheet, SettingsSheet, shareGame, Sheet, SHOP_OPEN, TopBar, type Tab } from './MainScreen';
+import { loadMyNights, nightCodeFrom, type NightCard, type NightLook } from '../lib/nights';
+import { rememberPlayNow, takePlayNow } from '../lib/playNow';
+import { NightFormSheet, NightScreen, NightWelcome } from './Night';
 import { PracticeTable } from './PracticeTable';
 import { ShopTab } from './Shop';
 import { FeaturedTournaments, TournamentForm, TournamentScreen, TournamentsSection } from './Tournament';
@@ -27,7 +30,7 @@ import { TournamentHistoryList } from './Trophies';
 import { useTournamentHistory, type TournamentHistoryRow } from '../lib/useTournament';
 import { useMyPrizeClaims } from '../lib/prizes';
 import { PrizeBanner, PrizeClaimSheet } from './Prizes';
-import { DEAD_INVITE, FriendsSection, InviteToast, joinInvitedRoom, LastSeenRow, PushRow, QuickInviteSheet } from './Friends';
+import { DEAD_INVITE, FriendsSection, InviteToast, joinInvitedRoom, LastSeenRow, PushRow, QuickInviteSheet, TableNoticesRow } from './Friends';
 import { usePresenceHeartbeat } from '../lib/presence';
 import { SpectatorsHearRow } from './Spectators';
 import { MissionsSheet } from './Missions';
@@ -65,6 +68,8 @@ type View =
   | { kind: 'tournament'; id?: string; code?: string; back?: 'home' | 'tables' | 'admin' }
   /** `official`: an admin making one for everyone. */
   | { kind: 'newTournament'; official?: boolean }
+  /** A noche de dominó's own screen (…/?noche=ABCDEF). */
+  | { kind: 'night'; code: string }
   | { kind: 'watch'; friendId: string; name: string }
   /** A match of one of my tournaments, from the bracket (back to it on leaving). */
   | { kind: 'watchMatch'; roomId: string; tournamentId: string };
@@ -104,6 +109,8 @@ export function Online() {
 
   /** Where does this player belong right now? Seated → table, queued → queue, else the main screen. */
   const resolve = useCallback(async (notice?: string) => {
+    // «Jugar ahora» tapped before coming in. Answered once, here: wherever this ends up, it doesn't linger for later.
+    const playNow = takePlayNow();
     // Back from Stripe Checkout?
     const compra = new URLSearchParams(location.search).get('compra');
     if (compra) {
@@ -116,6 +123,12 @@ export function Online() {
     if (torneo) {
       history.replaceState(null, '', location.pathname);
       return setView({ kind: 'tournament', code: torneo.toUpperCase() });
+    }
+    // A noche de dominó: its link from the group, or the reminder's notification — …/?noche=ABCDEF
+    const noche = nightCodeFrom();
+    if (noche) {
+      history.replaceState(null, '', location.pathname);
+      return setView({ kind: 'night', code: noche });
     }
     // A real prize: back from Didit's identity check, or the "you won" notification — …/?premio=<claim>
     const premio = new URLSearchParams(location.search).get('premio');
@@ -184,6 +197,13 @@ export function Online() {
     }
     const { data: q } = await supabase.from('queue').select('stake, mode, ruleset').eq('user_id', uid!).maybeSingle();
     if (q) return setView({ kind: 'queue', stake: q.stake, mode: q.mode as Mode, ruleset: (q.ruleset ?? 'traditional') as Ruleset, notice });
+    // «Jugar ahora» was tapped before coming in: that's where they were going.
+    if (!notice && playNow) {
+      try {
+        const res = await seat<{ roomId?: string }>('queue_join', { stake: 0, mode: '2v2', ruleset: 'traditional' });
+        if (res) return setView(res.roomId ? { kind: 'room', roomId: res.roomId } : { kind: 'queue', stake: 0, mode: '2v2', ruleset: 'traditional' });
+      } catch { /* the home screen, then */ }
+    }
     setView({ kind: 'main', tab: 'home', notice });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [uid]);
@@ -258,6 +278,8 @@ export function Online() {
             onWatch={(roomId, tournamentId) => setView({ kind: 'watchMatch', roomId, tournamentId })}
           />
         );
+      case 'night':
+        return <NightScreen key={view.code} code={view.code} uid={uid!} onBack={() => setView(home)} onRoom={(roomId) => setView({ kind: 'room', roomId })} />;
       case 'newTournament':
         return (
           <TournamentForm
@@ -312,6 +334,7 @@ export function Online() {
             onTournamentCode={(code) => setView({ kind: 'tournament', code })}
             onWatch={(f) => setView({ kind: 'watch', friendId: f.id, name: f.name })}
             onNewTournament={() => setView({ kind: 'newTournament' })}
+            onNight={(code) => setView({ kind: 'night', code })}
           />
         );
     }
@@ -387,13 +410,15 @@ interface MainProps {
   onTournamentCode?: (code: string) => void;
   onNewTournament?: () => void;
   onWatch?: (friend: Friend) => void;
+  /** Open a noche de dominó's screen. */
+  onNight?: (code: string) => void;
 }
 
-type SheetState = null | 'settings' | 'coins' | 'code' | 'install' | 'push' | 'missions' | 'arcade' | 'inbox' | { mode: Mode };
+type SheetState = null | 'settings' | 'coins' | 'code' | 'install' | 'push' | 'missions' | 'arcade' | 'inbox' | 'more' | 'night' | { mode: Mode };
 
 /** How long someone looks at the home screen before we suggest installing. */
 const INSTALL_NUDGE_MS = 8000;
-/** …and before we ask for notifications (every time the app opens, until they're on). */
+/** …and before we ask for notifications (every time the app opens, until they're on — once they've played a game). */
 const PUSH_PROMPT_MS = 1500;
 /** Asked already since the app opened: "Ahora no" lasts until the next time it's opened. */
 let pushPromptShown = false;
@@ -427,8 +452,20 @@ export function MainScreen(p: MainProps) {
   const install = useInstall();
 
   // Notifications: ask every time the app opens until this device has them on (the device
-  // tells us — see push.ts). Only on Inicio, never on top of another sheet.
-  const wantsPush = signedIn && p.online && pushNeedsPrompt(push);
+  // tells us — see push.ts). Only on Inicio, never on top of another sheet — and only someone
+  // who has already played: a newcomer hasn't seen what the notices are for yet, and a
+  // permission question in their first second is the surest way to get a no. They're asked where
+  // it means something instead (after inviting, after a game, on a noche de dominó: PushNudge).
+  const [played, setPlayed] = useState(false);
+  const myId = signedIn && p.online ? p.profile!.id : undefined;
+  useEffect(() => {
+    if (!myId) return;
+    let on = true;
+    supabase.from('profiles').select('games').eq('id', myId).maybeSingle()
+      .then(({ data }) => { if (on) setPlayed(Number((data as { games?: number } | null)?.games ?? 0) > 0); });
+    return () => { on = false; };
+  }, [myId]);
+  const wantsPush = signedIn && p.online && played && pushNeedsPrompt(push);
   const [opened, setOpened] = useState(0);
   useEffect(() => {
     if (p.tab !== 'home' || !wantsPush || sheet || pushPromptShown) return;
@@ -473,9 +510,12 @@ export function MainScreen(p: MainProps) {
   // rematch)? Show it — with the way back and the way out. Checked on arriving here, on every tab
   // change, when the app comes back to the front, and when my chair changes on the server.
   const uidForTable = signedIn && p.online ? p.profile!.id : undefined;
+  /** The nights I set or said yes to (the line on Inicio). */
+  const [nights, setNights] = useState<NightCard[]>([]);
   const reloadTable = useCallback(() => {
     if (!uidForTable) return;
     loadMyTable().then(setTable).catch(() => {});
+    loadMyNights().then(setNights).catch(() => {});
   }, [uidForTable]);
   useEffect(() => { reloadTable(); }, [reloadTable, p.tab]);
   useEffect(() => {
@@ -521,6 +561,12 @@ export function MainScreen(p: MainProps) {
     setSaving(true);
   };
   const signInOr = (fn: () => void) => () => (signedIn ? fn() : p.onSignIn?.());
+  /** «Jugar ahora»: the free 2 vs 2 line. Not in yet → come in first, then straight there (playNow.ts). */
+  const playNow = () => {
+    if (!p.online) return p.onPractice('2v2');
+    if (!signedIn) { rememberPlayNow(); return p.onSignIn?.(); }
+    p.onQueue?.(0, '2v2');
+  };
   const acceptInboxInvite = async (inv: Invite, forfeit = false): Promise<'in_game' | void> => {
     if (!social) return;
     if (inv.tournament_id) {
@@ -560,9 +606,11 @@ export function MainScreen(p: MainProps) {
         onLeaveTable={() => (table?.phase === 'playing' ? setConfirmForfeit(true) : leaveMyTable())}
         onDaily={signInOr(() => setSheet('coins'))}
         onAvatar={signInOr(() => p.onTab('profile'))}
-        onMode={(mode) => setSheet({ mode })}
-        onArcade={() => setSheet('arcade')}
-        onInvite={signedIn && p.online ? () => setQuickInvite('anyone') : undefined}
+        onPlayNow={playNow}
+        onFriends={p.online ? signInOr(() => setQuickInvite('anyone')) : () => shareGame(t.shareText)}
+        onMore={() => setSheet('more')}
+        onNight={p.online ? signInOr(() => setSheet('night')) : undefined}
+        nights={nights} onOpenNight={p.onNight}
         onLinkGoogle={p.guest ? saveAccount : undefined}
         missions={signedIn && missions.missions.length
           ? { done: missions.done, total: missions.missions.length, claimable: missions.claimable, onOpen: () => setSheet('missions') }
@@ -620,6 +668,7 @@ export function MainScreen(p: MainProps) {
         <SettingsSheet onClose={() => setSheet(null)} onInstall={install.available ? () => setSheet('install') : undefined} extra={signedIn && (
           <>
             {p.online && <PushRow push={push} />}
+            {p.online && <TableNoticesRow uid={p.profile!.id} />}
             {p.online && <LastSeenRow />}
             {p.online && <SpectatorsHearRow initial={p.profile?.spectators_hear ?? true} />}
             {admin && <button className="btn primary wide" onClick={() => { setSheet(null); p.onAdmin?.(); }}>🛡️ {t.admin.title}</button>}
@@ -652,8 +701,20 @@ export function MainScreen(p: MainProps) {
         <QuickInviteSheet friend={quickInvite === 'anyone' ? null : quickInvite} myTable={table} onClose={() => setQuickInvite(null)}
           onRoom={(id) => { setQuickInvite(null); p.onRoom?.(id); }}
           onCustom={(friendId) => { setQuickInvite(null); p.onCustom?.(friendId); }}
+          onCode={() => { setQuickInvite(null); setSheet('code'); }}
+          onNight={() => { setQuickInvite(null); setSheet('night'); }}
           onShareGame={() => { setQuickInvite(null); shareGame(t.shareText); }} />
       )}
+      {sheet === 'more' && (
+        <MoreModesSheet
+          onMode={(mode) => setSheet({ mode })}
+          onArcade={() => setSheet('arcade')}
+          onPractice={() => p.onPractice('2v2')}
+          onTournaments={signedIn ? () => { setSheet(null); p.onTab('tables'); } : undefined}
+          onClose={() => setSheet(null)}
+        />
+      )}
+      {sheet === 'night' && <NightFormSheet onClose={() => setSheet(null)} onCreated={(code) => { setSheet(null); p.onNight?.(code); }} />}
       {sheet === 'code' && <CodeSheet onClose={() => setSheet(null)} onJoined={(id) => p.onRoom?.(id)} onTournament={(code) => p.onTournamentCode?.(code)} />}
       {sheet === 'install' && <InstallSheet install={install} onClose={() => setSheet(null)} />}
       {sheet === 'push' && <PushPromptSheet push={push} onInstall={() => setSheet('install')} onClose={closeSheet} />}
@@ -975,10 +1036,15 @@ export function RankingList({ rows, by, onBy, me, onCard, children }: {
  * waiting, what is being played, and — when the table can't be joined any more — that, plainly.
  * `peek`: undefined while the server is asked, null when it couldn't say (older server, no signal).
  */
-export function InviteWelcome({ invited, peek }: { invited: LinkInvite; peek: InvitePeek | null | undefined | 'gone' }) {
+export function InviteWelcome({ invited, peek, night }: {
+  invited: LinkInvite; peek: InvitePeek | null | undefined | 'gone';
+  /** What the server says a night's link leads to. */
+  night?: NightLook | null | 'gone';
+}) {
   const { t } = useI18n();
   const emailOn = useEmailSignIn();
   const s = t.social;
+  if (invited.kind === 'night') return <NightWelcome look={night} />;
   if (invited.kind === 'tournament') {
     return (
       <section className="invite-welcome" aria-live="polite">
@@ -1034,12 +1100,28 @@ function useInvitePeek(invited: LinkInvite | undefined): InvitePeek | null | und
   return peek;
 }
 
+/** Asks the server what a night's link leads to (no account needed). */
+function useNightLook(invited: LinkInvite | undefined): NightLook | null | undefined | 'gone' {
+  const [look, setLook] = useState<NightLook | null | undefined | 'gone'>(undefined);
+  const code = invited?.kind === 'night' ? invited.code : null;
+  useEffect(() => {
+    if (!code) return;
+    let on = true;
+    setLook(undefined);
+    api<NightLook>('night_look', { code })
+      .then((r) => { if (on) setLook(r?.code ? r : null); })
+      .catch((e) => { if (on) setLook(e instanceof ApiError && e.code === 'night_not_found' ? 'gone' : null); });
+    return () => { on = false; };
+  }, [code]);
+  return look;
+}
+
 export function SignIn({ onBack, invited, known }: {
   onBack: () => void;
   /** Came by an invite link: the invitation shows on top, and signing in seats them at that table. */
   invited?: LinkInvite;
   /** The preview gallery: what the server would say, already in hand (nothing is asked) — and the email steps, opened. */
-  known?: { peek: InvitePeek | null | undefined | 'gone'; email?: EmailFormStart; send?: typeof sendEmailCode; check?: typeof checkEmailCode };
+  known?: { peek: InvitePeek | null | undefined | 'gone'; night?: NightLook | null | 'gone'; email?: EmailFormStart; send?: typeof sendEmailCode; check?: typeof checkEmailCode };
 }) {
   const { t } = useI18n();
   const [busy, setBusy] = useState(false);
@@ -1050,6 +1132,10 @@ export function SignIn({ onBack, invited, known }: {
   const [byEmail, setByEmail] = useState(!!known?.email);
   const asked = useInvitePeek(known ? undefined : invited);
   const peek = known ? known.peek : asked;
+  const askedNight = useNightLook(known ? undefined : invited);
+  const night = known ? known.night : askedNight;
+  // A night that was called off, is over or never existed: nothing to come in for.
+  const nightClosed = invited?.kind === 'night' && (night === 'gone' || (!!night && (night.cancelled || night.state === 'over')));
   const social = async (provider: 'google' | 'apple') => {
     setBusy(true);
     setError(false);
@@ -1067,14 +1153,14 @@ export function SignIn({ onBack, invited, known }: {
     setError(!!authError);
   };
   // The table can't be joined any more: nothing to sign in for — offer the way home instead.
-  const closed = !!invited && invited.kind === 'table' && (peek === 'gone' || (!!peek && peek.state !== 'open'));
+  const closed = nightClosed || (!!invited && invited.kind === 'table' && (peek === 'gone' || (!!peek && peek.state !== 'open')));
   // A table that plays for chelitos doesn't take guests.
   const forChips = !!invited && !!peek && peek !== 'gone' && peek.stake > 0;
   return (
     <div className={`screen ${invited ? 'signin-invited' : ''} ${byEmail ? 'by-email' : ''}`}>
       <button className="link-btn back" onClick={byEmail ? () => setByEmail(false) : onBack}>← {byEmail ? t.email.otherWays : invited ? t.social.welcomeHome : t.back}</button>
       <h1 className="logo small">Capicúa</h1>
-      {invited ? <InviteWelcome invited={invited} peek={peek} /> : <h2 className="screen-title">{t.signInTitle}</h2>}
+      {invited ? <InviteWelcome invited={invited} peek={peek} night={night} /> : <h2 className="screen-title">{t.signInTitle}</h2>}
       {closed ? (
         <div className="menu">
           <button className="btn primary big-btn" onClick={onBack}>{t.social.welcomeHome}</button>
@@ -1327,6 +1413,10 @@ export function CustomForm({ profile, guest = false, inviteFriend, onBack, onCre
   const { t } = useI18n();
   const errText = useErrorText();
   const seat = useSeat();
+  const social = useSocial();
+  /** «Avisar a mis amigos»: on unless they untick it (offered to someone who has friends to tell). */
+  const [announce, setAnnounce] = useState(true);
+  const hasFriends = !!social?.friends.length;
   const [c, setC] = useState<CustomSettings>({
     ruleset: 'traditional', mode: '2v2', stake: guest ? 0 : 500, target: 200, capicuaBonus: true, paseCorridoBonus: true, paseSalidaBonus: true,
     turnSeconds: TURN_SECONDS.customDefault, visibility: 'private', reglas: 'patio', redeal5: false, bonusPoints: 25,
@@ -1341,7 +1431,7 @@ export function CustomForm({ profile, guest = false, inviteFriend, onBack, onCre
     setBusy(true);
     setError(null);
     try {
-      const r = await seat<{ roomId: string }>('create_custom', { settings: c, ...(inviteFriend ? { invite: inviteFriend } : {}) });
+      const r = await seat<{ roomId: string }>('create_custom', { settings: c, announce: hasFriends && announce, ...(inviteFriend ? { invite: inviteFriend } : {}) });
       if (r) return onCreated(r.roomId);
     } catch (e) {
       setError(errText(e));
@@ -1412,6 +1502,12 @@ export function CustomForm({ profile, guest = false, inviteFriend, onBack, onCre
         {!arcade && c.stake > 0 && <p className="fine left people-only">
           {c.mode === '2v2' && customBotsAllowed(c.mode, c.stake) ? t.botPartners : botsAllowed(c.mode, c.stake) ? t.ffaMinTwo : t.peopleOnly}
         </p>}
+        {hasFriends && (
+          <label className="announce-check">
+            <input type="checkbox" checked={announce} onChange={(e) => setAnnounce(e.target.checked)} />
+            <span>📣 {t.social.announce}<small>{t.social.announceHint}</small></span>
+          </label>
+        )}
       </section>
       {error && <p className="error">{error}</p>}
       <button className="btn primary wide" disabled={busy || (!arcade && c.stake > profile.chips)} onClick={create}>{t.create}</button>

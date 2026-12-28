@@ -1,6 +1,6 @@
 // The game's main screen, laid out like a mobile game lobby (Golf Battle style):
-// currency bar, logo + daily gift, a big scene with chunky mode buttons,
-// quick-action slots, and a bottom tab bar. Works signed-in, signed-out and
+// currency bar, logo + daily gift, a big scene with three chunky buttons («Jugar ahora»,
+// «Con amigos», «Más modos»), quick-action slots, and a bottom tab bar. Works signed-in, signed-out and
 // with online play not configured (practice only).
 import { useState, type ReactNode } from 'react';
 import type { Mode, Tile } from '../../supabase/functions/_shared/domino.ts';
@@ -12,8 +12,10 @@ import type { MyTable } from '../lib/seating';
 import { isSoundOn, setSoundOn } from '../quickchat';
 import { Avatar, useSaveAccountLabel } from './common';
 import { TileShape } from './Tile';
-import { EnvelopeSimpleIcon, ExportIcon, GearSixIcon, GiftIcon, HouseIcon, TargetIcon, TrophyIcon, UserIcon, UsersThreeIcon } from '@phosphor-icons/react';
+import { EnvelopeSimpleIcon, GearSixIcon, GiftIcon, HouseIcon, MoonStarsIcon, TargetIcon, TrophyIcon, UserIcon, UsersThreeIcon } from '@phosphor-icons/react';
 import { NAVIDAD, PATIO } from '../lib/skin';
+import type { NightCard } from '../lib/nights';
+import { NightStrip } from './Night';
 import { Chair, ModeArt, PatioGround, Prop } from './patio';
 
 export type Tab = 'shop' | 'profile' | 'home' | 'tables' | 'ranking';
@@ -106,11 +108,17 @@ export interface HomeProps {
   leavingTable?: boolean;
   onDaily: () => void;
   onAvatar: () => void;
-  onMode: (mode: Mode) => void;
-  /** Capicúa Arcade (2v2 with powers). */
-  onArcade?: () => void;
-  /** «Invitar»: open a table to invite to (signed in). Without it the button shares the game's address. */
-  onInvite?: () => void;
+  /** «Jugar ahora»: a free 2 vs 2 with whoever is around — bots take the empty chairs after a moment. */
+  onPlayNow: () => void;
+  /** «Con amigos»: my table, the link for WhatsApp, a code, a noche de dominó. */
+  onFriends: () => void;
+  /** «Más modos»: 1 vs 1, the chip rooms, todos contra todos, Arcade, practice, tournaments. */
+  onMore: () => void;
+  /** «Noche»: set a noche de dominó (hidden without it). */
+  onNight?: () => void;
+  /** The nights I set or said yes to: the next one shows as a line above the table. */
+  nights?: NightCard[];
+  onOpenNight?: (code: string) => void;
   onLinkGoogle?: () => void;
   /** The chest slots row (needs the signed-in player's chests). */
   chests: ReactNode;
@@ -133,14 +141,13 @@ export function HomeTab(p: HomeProps) {
   const { t, lang } = useI18n();
   const saveLabel = useSaveAccountLabel();
   const level = p.profile ? levelFromXp(p.profile.xp) : null;
-  // Signed in: «Invitar» opens my table (inviting happens there). Signed out there's no table to open: share the game.
-  const invite = () => (p.onInvite ? p.onInvite() : shareGame(t.shareText));
+  const night = p.nights?.length && p.onOpenNight ? <NightStrip nights={p.nights} onOpen={p.onOpenNight} /> : null;
 
-  // El patio: the same pieces, laid out as a patio — the hanging sign, the table with the four
-  // mode buttons on its felt, then gift / invite / missions and the chests.
+  // El patio: the same pieces, laid out as a patio — the hanging sign, the table with the three
+  // buttons on its felt, then gift / noche / missions and the chests.
   if (PATIO) {
     return (
-      <div className={`home2 p-home ${p.table ? 'sit' : ''} ${(p.guest && p.onLinkGoogle) || p.notice || p.prizeBanner ? 'extra' : ''}`}>
+      <div className={`home2 p-home ${p.table ? 'sit' : ''} ${(p.guest && p.onLinkGoogle) || p.notice || p.prizeBanner || night ? 'extra' : ''}`}>
         {/* Decoration: shade, a plant, a radio (in December: lights, a charamico, a flor de pascua). Clipped at the screen's edges. */}
         <i className="p-deco" aria-hidden>
           <PatioGround />
@@ -164,6 +171,7 @@ export function HomeTab(p: HomeProps) {
         )}
         {p.notice && <p className="home-notice">{p.notice}</p>}
         {p.table && <MyTableCard table={p.table} onResume={p.onResume} onLeave={p.onLeaveTable} leaving={p.leavingTable} me={p.profile} />}
+        {night}
         {p.prizeBanner}
 
         <section className="stage p-table p-wood">
@@ -171,22 +179,23 @@ export function HomeTab(p: HomeProps) {
             {NAVIDAD && <i className="p-rimlights" aria-hidden />}
             {/* Featured tournaments are tickets on the question's line: with one up, the question steps aside. */}
             <div className="p-askrow">{p.tournaments}<p className="p-ask">{t.pickMode}</p></div>
-            <div className={`p-modes ${p.onArcade ? 'with-arcade' : ''}`}>
-              {MODES.map((m) => (
-                <button key={m} className={`p-mb mode-${m}`} onClick={() => p.onMode(m)}>
-                  <span className="p-pic"><ModeArt mode={m} /></span>
-                  <b className={t.modes[m].short.length > 7 ? 'long' : ''}>{t.modes[m].short}</b>
-                  <small>{t.modes[m].sub}</small>
-                </button>
-              ))}
-              {p.onArcade && (
-                <button className="p-mb mode-arcade" onClick={p.onArcade}>
-                  <em className="p-new">{t.arcade.badge}</em>
-                  <span className="p-pic"><ModeArt mode="arcade" /></span>
-                  <b>{t.arcade.name}</b>
-                  <small>{t.arcade.tagline}</small>
-                </button>
-              )}
+            {/* One big way in, and two doors beside it: everything else lives behind «Más modos». */}
+            <div className="p-modes p-simple">
+              <button className="p-mb mode-2v2 p-now" onClick={p.onPlayNow}>
+                <span className="p-pic"><ModeArt mode="ffa" /></span>
+                <b>{t.home.playNow}</b>
+                <small>{t.home.playNowSub}</small>
+              </button>
+              <button className="p-mb mode-1v1" onClick={p.onFriends}>
+                <span className="p-pic"><ModeArt mode="2v2" /></span>
+                <b className="long">{t.home.friends}</b>
+                <small>{t.home.friendsSub}</small>
+              </button>
+              <button className="p-mb mode-arcade" onClick={p.onMore}>
+                <span className="p-pic"><ModeArt mode="arcade" /></span>
+                <b className="long">{t.home.more}</b>
+                <small>{t.home.moreSub}</small>
+              </button>
             </div>
           </div>
         </section>
@@ -197,7 +206,7 @@ export function HomeTab(p: HomeProps) {
             <span>{NAVIDAD ? t.patio.aguinaldo : t.dailyGift}</span>
             {p.dailyReady && <i className="dot">!</i>}
           </button>
-          <button className="btn p-chip invite" onClick={invite}><ExportIcon weight="bold" aria-hidden /><span>{t.inviteShort}</span></button>
+          {p.onNight && <button className="btn p-chip invite" onClick={p.onNight}><MoonStarsIcon weight="bold" aria-hidden /><span>{t.home.night}</span></button>}
           {p.missions && (
             <button className="btn p-chip missions" onClick={p.missions.onOpen} aria-label={t.missions.title}>
               <TargetIcon weight="bold" aria-hidden />
@@ -224,7 +233,7 @@ export function HomeTab(p: HomeProps) {
             <span>🎁</span>{t.dailyGift}
             {p.dailyReady && <i className="dot">!</i>}
           </button>
-          <button className="chip-btn invite" onClick={invite}><span>📲</span>{t.inviteShort}</button>
+          {p.onNight && <button className="chip-btn invite" onClick={p.onNight}><span>🌙</span>{t.home.night}</button>}
           {p.missions && (
             <button className="chip-btn missions" onClick={p.missions.onOpen} aria-label={t.missions.title}>
               <span>🎯</span>{p.missions.done}/{p.missions.total}
@@ -243,30 +252,22 @@ export function HomeTab(p: HomeProps) {
       )}
       {p.notice && <p className="home-notice">{p.notice}</p>}
       {p.table && <MyTableCard table={p.table} onResume={p.onResume} onLeave={p.onLeaveTable} leaving={p.leavingTable} />}
+      {night}
       {p.prizeBanner}
 
       <section className="stage">
         <HeroArt />
         {p.tournaments}
-        <div className={`mode-stack ${p.onArcade ? 'with-arcade' : ''}`}>
-          {MODES.map((m) => (
-            <button key={m} className={`mode-btn mode-${m}`} onClick={() => p.onMode(m)}>
+        <div className="mode-stack home3">
+          {([['2v2', t.home.playNow, t.home.playNowSub, p.onPlayNow], ['1v1', t.home.friends, t.home.friendsSub, p.onFriends], ['ffa', t.home.more, t.home.moreSub, p.onMore]] as const).map(([m, name, sub, go]) => (
+            <button key={m} className={`mode-btn mode-${m}`} onClick={go}>
               <span className="mode-icon"><ModeIcon mode={m} /></span>
               <span className="mode-text">
-                {t.modes[m].short}
-                <small>{t.modes[m].sub}</small>
+                {name}
+                <small>{sub}</small>
               </span>
             </button>
           ))}
-          {p.onArcade && (
-            <button className="mode-btn mode-arcade" onClick={p.onArcade}>
-              <span className="mode-icon arcade-icon" aria-hidden>⚡</span>
-              <span className="mode-text">
-                <span>{t.arcade.name} <em className="new-badge">{t.arcade.badge}</em></span>
-                <small>{t.arcade.tagline}</small>
-              </span>
-            </button>
-          )}
         </div>
       </section>
 
@@ -378,6 +379,38 @@ export function ModeSheet({ mode, profile, guest, online, onSala, onPractice, on
       <button className="btn ghost wide practice-row" onClick={onPractice}>
         🤖 {t.practiceFree}
         <small>{t.practiceFreeSub}</small>
+      </button>
+    </Sheet>
+  );
+}
+
+/** «Más modos»: everything that isn't the two big buttons. Each row opens what the old home screen's button did. */
+export function MoreModesSheet({ onMode, onArcade, onPractice, onTournaments, onClose }: {
+  onMode: (mode: Mode) => void; onArcade?: () => void; onPractice: () => void; onTournaments?: () => void; onClose: () => void;
+}) {
+  const { t } = useI18n();
+  const row = (cls: string, icon: ReactNode, name: string, sub: string, go: () => void) => (
+    <button className={`sala-row more-row ${cls}`} onClick={go}>
+      <span className="more-pic" aria-hidden>{icon}</span>
+      <span className="sr-name">{name}</span>
+      <span className="sr-meta">{sub}</span>
+    </button>
+  );
+  const art = (m: string) => (PATIO ? <ModeArt mode={m} /> : m === 'arcade' ? '⚡' : <ModeIcon mode={m as Mode} />);
+  return (
+    <Sheet onClose={onClose} className="mode-sheet more-sheet">
+      <h2>{t.home.moreTitle}</h2>
+      <p className="fine">{t.home.moreIntro}</p>
+      <div className="sala-list">
+        {row('mode-1v1', art('1v1'), t.modes['1v1'].name, t.home.one, () => onMode('1v1'))}
+        {row('mode-2v2', art('2v2'), t.modes['2v2'].name, t.home.pairs, () => onMode('2v2'))}
+        {row('mode-ffa', art('ffa'), t.modes.ffa.name, t.home.all, () => onMode('ffa'))}
+        {onArcade && row('mode-arcade', art('arcade'), t.arcade.name, t.home.arcade, onArcade)}
+        {onTournaments && row('mode-tour', <TrophyIcon weight="fill" />, t.home.tournaments, t.home.tournamentsSub, onTournaments)}
+      </div>
+      <button className="btn ghost wide practice-row" onClick={onPractice}>
+        🤖 {t.home.practice}
+        <small>{t.home.practiceSub}</small>
       </button>
     </Sheet>
   );

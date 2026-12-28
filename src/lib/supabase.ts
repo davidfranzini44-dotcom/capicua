@@ -78,14 +78,14 @@ export async function api<T = { ok: true }>(action: string, payload: Record<stri
 
 /**
  * What a sign-in round trip keeps of the page address: invite codes (?sala= table,
- * ?torneo= tournament) and a shared match (?ver=<token>, with ?modo=transmision only
+ * ?torneo= tournament, ?noche= noche de dominó) and a shared match (?ver=<token>, with ?modo=transmision only
  * alongside it). Leftovers from an earlier try (?error=…, #access_token=…) must not
  * ride along — supabase-js sees an error in the URL and throws the new login away.
  */
 export function keptAuthParams(search: string): string {
   const from = new URLSearchParams(search);
   const keep = new URLSearchParams();
-  for (const k of ['sala', 'torneo']) {
+  for (const k of ['sala', 'torneo', 'noche']) {
     const v = from.get(k);
     if (v) keep.set(k, v);
   }

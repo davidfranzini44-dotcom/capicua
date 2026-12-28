@@ -9,7 +9,7 @@ import type { Mode, Ruleset } from '../../supabase/functions/_shared/domino.ts';
 import { api, ApiError } from './supabase';
 
 /** Runs a seating action. `null` = the player backed out (or went back to their game): do nothing. */
-export type Seat = <T>(action: 'create_custom' | 'join_room' | 'queue_join', body?: Record<string, unknown>) => Promise<T | null>;
+export type Seat = <T>(action: 'create_custom' | 'join_room' | 'queue_join' | 'night_open', body?: Record<string, unknown>) => Promise<T | null>;
 
 /** Without anyone to ask (design previews, tests): move from a waiting table, fail on a game in progress. */
 export const plainSeat: Seat = (action, body = {}) => api(action, { ...body, switchTable: 'lobby' });

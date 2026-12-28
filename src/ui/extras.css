@@ -1,0 +1,185 @@
+/* The pieces added with «Jugar ahora»: the simpler Inicio, «Más modos», the "turn on notifications"
+   card, «Avisar a mis amigos», noche de dominó and «Compartir resultado». Base look first, then El patio. */
+
+/* ---------- "Turn on notifications", where it means something ---------- */
+.ask-push {
+  display: flex; align-items: center; gap: 10px; width: 100%; box-sizing: border-box; margin: 0;
+  padding: 9px 8px 9px 12px; border-radius: 14px; text-align: left;
+  background: rgba(245,197,66,.13); border: 1px solid rgba(245,197,66,.4); color: var(--text);
+}
+.ask-push-icon { flex: none; display: grid; place-items: center; width: 32px; height: 32px; border-radius: 50%; background: var(--us); color: #3a2a00; font-size: 1.15rem; }
+.ask-push-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; font-size: .86rem; font-weight: 700; line-height: 1.25; }
+.ask-push-text small { font-weight: 500; font-size: .74rem; color: var(--muted); line-height: 1.3; }
+.ask-push .ask-push-on { flex: none; padding: 9px 14px; font-size: .9rem; white-space: nowrap; }
+.ask-push-x { flex: none; width: 30px; height: 30px; border: 0; border-radius: 50%; background: none; color: var(--muted); font-size: .9rem; display: grid; place-items: center; }
+.ask-push.done { justify-content: center; font-weight: 700; font-size: .9rem; padding: 11px 12px; }
+.go-rewards .ask-push { margin-top: 2px; }
+
+/* ---------- «Avisar a mis amigos» and the other ways to play with friends ---------- */
+.announce-check { display: flex; align-items: flex-start; gap: 10px; width: 100%; text-align: left; cursor: pointer; font-weight: 700; font-size: .9rem; line-height: 1.25; }
+.announce-check input { width: 22px; height: 22px; margin: 0; accent-color: var(--us); flex: none; }
+.announce-check span { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.announce-check small { font-weight: 500; font-size: .76rem; color: var(--muted); line-height: 1.3; }
+.quick-more { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; width: 100%; }
+.quick-more .btn { padding: 11px 6px; font-size: .86rem; line-height: 1.2; }
+
+/* ---------- «Más modos» ---------- */
+.more-sheet .sala-row.more-row { grid-template-columns: 46px minmax(0, 1fr); gap: 1px 12px; }
+.more-row .more-pic { grid-row: 1 / span 2; width: 46px; height: 46px; position: relative; display: grid; place-items: center; font-size: 1.7rem; }
+.more-row .more-pic > svg { width: 30px; height: 30px; }
+.more-row .sr-name, .more-row .sr-meta { grid-column: 2; }
+.sala-row.more-row.mode-1v1 { background: linear-gradient(160deg, #2f7fd8, #154f9e); box-shadow: 0 4px 0 #0d3266; }
+.sala-row.more-row.mode-2v2 { background: linear-gradient(160deg, #2fb5a0, #11705f); box-shadow: 0 4px 0 #0a4a3f; }
+.sala-row.more-row.mode-ffa { background: linear-gradient(160deg, #e98a2b, #a8500b); box-shadow: 0 4px 0 #6b3206; }
+.sala-row.more-row.mode-arcade { background: linear-gradient(160deg, #8a5be6, #44249c); box-shadow: 0 4px 0 #2a1566; }
+.sala-row.more-row.mode-tour { background: linear-gradient(160deg, #c9992f, #7a5410); box-shadow: 0 4px 0 #4a3206; }
+
+/* ---------- «Compartir resultado» ---------- */
+.btn.share-result { display: inline-flex; align-items: center; justify-content: center; gap: 7px; }
+.btn.share-result > svg { width: 1.15em; height: 1.15em; flex: none; }
+/* With it there are three things in the row: the main button takes the first line, the other two share the second. */
+.sheet-actions:has(.share-result) { flex-wrap: wrap; width: 100%; }
+.sheet-actions:has(.share-result) > :is(.btn.primary, p) { flex: 1 1 100%; margin: 0; }
+.sheet-actions:has(.share-result) > .btn:not(.primary) { flex: 1 1 120px; white-space: nowrap; }
+
+/* ---------- Noche de dominó: its screen ---------- */
+.night-screen { gap: 12px; }
+.night-card {
+  display: flex; flex-direction: column; align-items: center; gap: 4px; text-align: center;
+  padding: 18px 14px 16px; border-radius: 18px;
+  background: linear-gradient(170deg, #1c2f5c, #101a36); border: 1px solid rgba(160,190,255,.28);
+}
+.night-card.off { filter: saturate(.45); opacity: .85; }
+.night-moon { display: grid; place-items: center; width: 52px; height: 52px; border-radius: 50%; background: rgba(255,220,120,.16); color: #ffd86b; font-size: 1.9rem; }
+.night-name { margin: 4px 0 0; font-size: 1.4rem; line-height: 1.15; overflow-wrap: anywhere; }
+.night-by { margin: 0; font-size: .82rem; color: var(--muted); overflow-wrap: anywhere; }
+.night-when { margin: 6px 0 0; font-weight: 800; font-size: 1.08rem; line-height: 1.25; color: #ffe9a8; }
+.night-count { margin: 6px 0 0; padding: 4px 14px; border-radius: 99px; background: rgba(255,255,255,.1); font-weight: 700; font-size: .86rem; }
+.night-count.on { background: var(--us); color: #3a2a00; }
+.night-count.bad { background: rgba(255,122,89,.18); color: #ffb4a2; }
+.night-table { display: flex; flex-direction: column; gap: 6px; }
+.night-table .fine, .night-share .fine, .night-cancel .fine { margin: 0; text-align: center; }
+.night-people { display: flex; flex-direction: column; gap: 8px; padding: 12px 14px; border-radius: 16px; background: rgba(0,0,0,.25); border: 1px solid rgba(255,255,255,.08); }
+.night-people h3 { margin: 0; font-size: 1rem; }
+.night-people h3 small { font-weight: 500; font-size: .8rem; color: var(--muted); }
+.night-people ul { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 10px; }
+.night-people li { display: flex; align-items: center; gap: 8px; min-width: 0; font-weight: 700; font-size: .92rem; }
+.night-people li.me .night-person { color: var(--us); }
+.night-face { flex: none; width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; overflow: hidden; background: #22342c; color: #fff; font-weight: 800; font-size: .9rem; }
+.night-person { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.night-answer-row { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 10px; }
+.night-answer-row .btn { padding: 13px 8px; font-size: 1rem; }
+.night-mine { margin: 0; display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; padding: 10px 14px; border-radius: 14px; background: rgba(255,255,255,.08); font-weight: 700; }
+.night-mine .link-btn { margin: 0; }
+.night-share, .night-cancel { display: flex; flex-direction: column; gap: 8px; }
+.night-share .btn { text-align: center; text-decoration: none; }
+.night-cancel-link { align-self: center; color: var(--them); }
+
+/* …the sheet to set one */
+.night-form .night-moon { width: 46px; height: 46px; font-size: 1.6rem; }
+.night-form > .label { align-self: flex-start; margin-top: 2px; }
+.night-form > .text-input, .night-form > .seg, .night-form > .night-days { width: 100%; }
+.night-days { display: flex; gap: 7px; overflow-x: auto; padding: 2px 1px 6px; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
+.night-days::-webkit-scrollbar { display: none; }
+.night-days button { flex: none; min-width: 62px; padding: 10px 12px; border-radius: 12px; border: 1px solid rgba(255,255,255,.18); background: rgba(255,255,255,.06); font-weight: 700; font-size: .88rem; white-space: nowrap; text-transform: capitalize; }
+.night-days button.on { background: var(--us); color: #3a2a00; border-color: var(--us); }
+.night-time { text-align: center; font-size: 1.25rem; font-weight: 700; min-height: 50px; }
+.night-when-line { margin: 0; font-weight: 700; text-align: center; }
+.night-when-line.error { font-weight: 600; }
+
+/* …the line on Inicio */
+.night-strip {
+  display: flex; align-items: center; gap: 9px; margin: 0 12px 4px; padding: 8px 11px; border: 0; border-radius: 12px; text-align: left;
+  background: linear-gradient(170deg, #22386e, #131e40); color: #fff; position: relative; z-index: 3;
+}
+.night-strip > svg { flex: none; width: 24px; height: 24px; color: #ffd86b; }
+.night-strip-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.night-strip-text b { font-size: .92rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.night-strip-text small { font-size: .74rem; opacity: .85; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.night-strip em { flex: none; font-style: normal; font-weight: 800; font-size: .82rem; color: #ffd86b; white-space: nowrap; }
+.night-strip.open { background: linear-gradient(170deg, #c9902a, #8a5a0c); }
+.night-strip.open em, .night-strip.open > svg { color: #fff; }
+
+/* …arriving by its link */
+.invite-welcome .night-welcome-name { font-weight: 800; font-size: 1.05rem; color: var(--text); overflow-wrap: anywhere; }
+
+/* The previous look (?look=clasico): its three buttons carry two-word names, a size down so the line under them fits. */
+.mode-stack.home3 .mode-btn { font-size: clamp(.95rem, 4.7vw, 1.25rem); padding-right: 6px; }
+.mode-stack.home3 .mode-text { min-width: 0; max-width: 100%; white-space: nowrap; }
+.mode-stack.home3 .mode-text small { white-space: normal; line-height: 1.15; }
+
+/* ================= El patio ================= */
+
+/* Inicio: one wide button on top, two doors under it. */
+html[data-look=patio] .p-modes.p-simple { grid-template-rows: minmax(0, 1.22fr) minmax(0, 1fr); grid-auto-rows: unset; }
+html[data-look=patio] .p-modes.p-simple > .p-now { grid-column: 1 / 3; }
+html[data-look=patio] .p-mb.p-now > b { font-size: clamp(28px, 10vw, 42px); }
+
+html[data-look=patio] .ask-push { border: 0; background: var(--p-iv-bg); color: var(--p-ink); box-shadow: 0 3px 0 var(--p-ivE), inset 0 2px 0 #fff, var(--p-castS); }
+html[data-look=patio] .ask-push-icon { background: var(--p-gold); color: #4a2b00; box-shadow: 0 2px 0 var(--p-goldD); }
+html[data-look=patio] .ask-push-text { font: 800 .88rem/1.25 var(--p-label); }
+html[data-look=patio] .ask-push-text small { font: 700 .76rem/1.3 var(--p-label); color: var(--p-soft); }
+html[data-look=patio] .ask-push .ask-push-on { box-shadow: 0 3px 0 var(--p-goD), inset 0 2px 0 rgba(255,255,255,.35); padding: 8px 14px 6px; }
+html[data-look=patio] .ask-push-x { color: var(--p-soft); }
+html[data-look=patio] .ask-push.done { font: 800 .92rem/1.2 var(--p-label); }
+
+html[data-look=patio] .announce-check { font: 800 .92rem/1.25 var(--p-label); color: var(--p-chalk); }
+html[data-look=patio] .announce-check small { font: 700 .78rem/1.3 var(--p-label); color: var(--muted); }
+html[data-look=patio] .announce-check input { accent-color: var(--p-go); }
+html[data-look=patio] .card .announce-check { color: var(--p-ink); }
+html[data-look=patio] .card .announce-check small { color: var(--p-soft); }
+html[data-look=patio] .quick-more .btn { font-size: .84rem; padding: 10px 6px 8px; }
+
+html[data-look=patio] .sala-row.more-row { color: #fff; background: linear-gradient(180deg, var(--m1), var(--m2)); box-shadow: 0 4px 0 var(--m3), inset 0 2px 0 rgba(255,255,255,.45); text-shadow: 0 1px 0 rgba(0,0,0,.22); }
+html[data-look=patio] .sala-row.more-row:active:not(:disabled) { box-shadow: 0 1px 0 var(--m3), inset 0 2px 0 rgba(255,255,255,.45); }
+html[data-look=patio] .more-row.mode-1v1 { --m1: #56b8ff; --m2: #1f72dc; --m3: #154f9e; }
+html[data-look=patio] .more-row.mode-2v2 { --m1: #97e85a; --m2: #3aa82a; --m3: #23721a; }
+html[data-look=patio] .more-row.mode-ffa { --m1: #ffbd4a; --m2: #f36b12; --m3: #b04708; }
+html[data-look=patio] .more-row.mode-arcade { --m1: #c7a4ff; --m2: #6a3fe0; --m3: #44249c; }
+html[data-look=patio] .more-row.mode-tour { --m1: #ffd45e; --m2: #e09a12; --m3: #9a6408; }
+html[data-look=patio] .more-row .more-pic > svg { filter: drop-shadow(0 2px 0 rgba(0,0,0,.25)); }
+html[data-look=patio] .more-row .sr-meta { opacity: .95; }
+
+html[data-look=patio] .night-card { background: var(--p-slate-bg); border: 6px solid var(--p-w2); border-radius: 16px; box-shadow: var(--p-slate-sh), var(--p-cast); color: var(--p-chalk); padding: 14px 12px 14px; }
+html[data-look=patio] .night-moon { background: rgba(255,224,125,.16); color: var(--p-chalkY); }
+html[data-look=patio] .night-name { font: 400 1.75rem/1.05 var(--p-chalkfont); color: var(--p-chalkY); letter-spacing: .02em; }
+html[data-look=patio] .night-by { font: 700 .84rem/1.25 var(--p-label); color: rgba(245,242,231,.72); }
+html[data-look=patio] .night-when { font: 800 1.2rem/1.15 var(--p-num); color: var(--p-chalk); }
+html[data-look=patio] .night-count { font: 800 .9rem/1.2 var(--p-label); background: rgba(245,242,231,.14); padding: 5px 14px 4px; }
+html[data-look=patio] .night-count.on { background: var(--p-gold); color: #4a2b00; box-shadow: 0 2px 0 var(--p-goldD); }
+html[data-look=patio] .night-count.bad { background: rgba(255,161,151,.2); color: var(--p-chalkR); }
+html[data-look=patio] .night-people { border: 0; background: var(--p-iv-bg); color: var(--p-ink); box-shadow: 0 4px 0 var(--p-ivE), inset 0 2px 0 #fff, var(--p-castS); }
+html[data-look=patio] .night-people h3 { font: 800 1.1rem/1.15 var(--p-num); }
+html[data-look=patio] .night-people h3 small { font: 700 .8rem/1.2 var(--p-label); color: var(--p-soft); }
+html[data-look=patio] .night-people li { font: 800 .95rem/1.2 var(--p-label); }
+html[data-look=patio] .night-people li.me .night-person { color: var(--p-goD); }
+html[data-look=patio] .night-face { background: linear-gradient(#56b8ff, #1f72dc); box-shadow: 0 2px 0 #154f9e; font: 800 .95rem/1 var(--p-num); }
+html[data-look=patio] .night-mine { background: var(--p-iv-bg); color: var(--p-ink); box-shadow: 0 3px 0 var(--p-ivE), inset 0 2px 0 #fff, var(--p-castS); font: 800 .95rem/1.2 var(--p-label); }
+html[data-look=patio] .night-mine .link-btn { color: #2f6fc4; }
+html[data-look=patio] .night-screen > section > .fine { align-self: center; padding: 5px 11px 4px; border-radius: 10px; background: rgba(255,250,240,.9); color: var(--p-soft); box-shadow: 0 1px 2px rgba(28,40,52,.2); }
+html[data-look=patio] .night-cancel-link { color: #a82f27; padding: 4px 10px; border-radius: 10px; background: rgba(255,250,240,.85); }
+html[data-look=patio] .night-days button { border: 0; background: var(--p-iv-bg); color: var(--p-ink); font: 800 .9rem/1.1 var(--p-label); box-shadow: 0 3px 0 var(--p-ivE), inset 0 2px 0 #fff; padding: 10px 12px 8px; }
+html[data-look=patio] .night-days button.on { background: var(--p-go-bg); color: #fff; box-shadow: 0 3px 0 var(--p-goD), inset 0 2px 0 rgba(255,255,255,.35); text-shadow: 0 1px 0 rgba(0,0,0,.22); }
+html[data-look=patio] .night-time { font: 800 1.35rem/1 var(--p-num); }
+html[data-look=patio] .night-when-line:not(.error) { color: var(--p-chalkY); font: 800 .95rem/1.25 var(--p-label); }
+html[data-look=patio] .night-form > .label { color: var(--muted); }
+
+html[data-look=patio] .p-home .night-strip { margin: 0; border-radius: 12px; padding: 7px 11px 6px; background: var(--p-slate-bg); color: var(--p-chalk); box-shadow: inset 0 0 0 2px var(--p-w2), var(--p-castS); }
+html[data-look=patio] .night-strip > svg, html[data-look=patio] .night-strip em { color: var(--p-chalkY); }
+html[data-look=patio] .night-strip-text b { font: 400 1.12rem/1.05 var(--p-chalkfont); letter-spacing: .02em; }
+html[data-look=patio] .night-strip-text small { font: 700 .74rem/1.2 var(--p-label); }
+html[data-look=patio] .night-strip em { font: 800 .84rem/1 var(--p-num); }
+html[data-look=patio] .p-home .night-strip.open { background: var(--p-go-bg); box-shadow: 0 3px 0 var(--p-goD), inset 0 2px 0 rgba(255,255,255,.35), var(--p-castS); color: #fff; }
+html[data-look=patio] .night-strip.open > svg, html[data-look=patio] .night-strip.open em { color: #fff; }
+html[data-look=patio] .invite-welcome .night-welcome-name { font: 800 1.15rem/1.15 var(--p-num); color: var(--p-ink); }
+
+@media (max-height: 600px) {
+  html[data-look=patio] .p-home .night-strip { padding: 4px 10px 3px; }
+  html[data-look=patio] .night-strip-text small { font-size: .7rem; }
+}
+@media (max-width: 340px) {
+  .night-people ul { gap: 7px 6px; }
+  .night-people li { font-size: .86rem; }
+  .ask-push { gap: 7px; padding-left: 9px; }
+  .ask-push .ask-push-on { padding-left: 10px; padding-right: 10px; }
+}

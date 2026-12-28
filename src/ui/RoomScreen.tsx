@@ -22,6 +22,8 @@ import type { ChestKind } from '../../supabase/functions/_shared/table.ts';
 import { ChestArt } from './Chests';
 import { Avatar, ChipBalance, LevelBadge, useErrorText } from './common';
 import { InvitedStrip, InviteFriendsSheet } from './Friends';
+import { PushNudge } from './PushNudge';
+import { ShareResultButton } from './ShareResult';
 import { ProfileCard } from './ProfileCard';
 import { ReportButton } from './Report';
 import { FinalTrophy } from './Trophies';
@@ -406,6 +408,8 @@ export function Pregame({ r, uid, profile, voice, voiceControl, onLeave }: {
           )}
           {/* Who I invited and what each of them answered (nothing while I haven't invited anyone). */}
           {social && <InvitedStrip roomId={room.id} seated={humanIds} linkHref={wa} />}
+          {/* Their answer comes by notification: the moment to offer turning them on. */}
+          {social && room.kind === 'custom' && <PushNudge uid={uid} where="lobby" why={t.push.nudgeInvite} />}
           {!PATIO && startBar}
           {/* El patio already says on the felt that bots take the empty chairs. */}
           {!(PATIO && seatNote === t.botsFill) && <p className={`fine ${withBots ? '' : 'people-only'}`}>{seatNote}</p>}
@@ -862,7 +866,9 @@ export function OnlineTable({ r, uid, voice, voiceControl, onLeave, onForfeit, o
     ? <FinalTrophy won={view.winner === sideOf(view.rules.mode, mySeat)} tournament={tourMatch.name} pair={view.rules.mode === '2v2'} /> : null;
   // A public table where I am the only person: a game to pass the time, the server gives nothing for it.
   const rewarded = earnsRewards(room.kind, r.seats.filter((s) => !s.is_bot && s.user_id).length);
-  const resultNote = view.winner !== null && (net !== null || finalTrophy || !rewarded) ? (
+  const iWon = view.winner !== null && view.winner === sideOf(view.rules.mode, mySeat);
+  const shareResult = me && iWon ? <ShareResultButton view={view} mySeat={mySeat} name={(s) => names[s]} /> : null;
+  const resultNote = view.winner !== null ? (
     <>
       {finalTrophy}
       {!rewarded && <small className="bot-table-note">🤖 {t.botTable}</small>}
@@ -877,6 +883,8 @@ export function OnlineTable({ r, uid, voice, voiceControl, onLeave, onForfeit, o
         </div>
       )}
       {wonBets.map((b) => <small key={b.kind} className="bet-won">✓ {t.betWon}: {t.bets[b.kind][room.mode === '2v2' ? 'team' : 'solo']} +{b.payout.toLocaleString()}</small>)}
+      {/* A game just ended: the moment «un amigo abrió una mesa» means something. */}
+      {me && <PushNudge uid={uid} where="result" why={t.push.nudgeGame} />}
     </>
   ) : null;
 
@@ -888,16 +896,19 @@ export function OnlineTable({ r, uid, voice, voiceControl, onLeave, onForfeit, o
   ) : room.kind === 'public' ? (
     <>
       <button className="btn primary" onClick={onPlayAnother}>{t.playAnother}</button>
+      {shareResult}
       <button className="btn ghost" onClick={onLeave}>{t.exit}</button>
     </>
   ) : isHost ? (
     <>
       <button className="btn primary" onClick={() => api('rematch', { roomId: room.id }).catch((e) => setError(errText(e)))}>{t.rematch}</button>
+      {shareResult}
       <button className="btn ghost" onClick={onLeave}>{t.leave}</button>
     </>
   ) : (
     <>
       <p className="fine">{t.waitingRematch}</p>
+      {shareResult}
       <button className="btn ghost" onClick={onLeave}>{t.leave}</button>
     </>
   );

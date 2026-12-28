@@ -1,0 +1,29 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "routes": [
+    {
+      "src": "^/$",
+      "has": [
+        { "type": "query", "key": "sala" },
+        { "type": "header", "key": "user-agent", "value": ".*(WhatsApp|facebookexternalhit|Facebot|Twitterbot|TelegramBot|Slackbot|Discordbot|LinkedInBot|SkypeUriPreview|Pinterest|redditbot|Googlebot|bingbot|Applebot).*" }
+      ],
+      "dest": "/api/card"
+    },
+    {
+      "src": "^/$",
+      "has": [
+        { "type": "query", "key": "noche" },
+        { "type": "header", "key": "user-agent", "value": ".*(WhatsApp|facebookexternalhit|Facebot|Twitterbot|TelegramBot|Slackbot|Discordbot|LinkedInBot|SkypeUriPreview|Pinterest|redditbot|Googlebot|bingbot|Applebot).*" }
+      ],
+      "dest": "/api/card"
+    },
+    {
+      "src": "^/$",
+      "has": [
+        { "type": "query", "key": "torneo" },
+        { "type": "header", "key": "user-agent", "value": ".*(WhatsApp|facebookexternalhit|Facebot|Twitterbot|TelegramBot|Slackbot|Discordbot|LinkedInBot|SkypeUriPreview|Pinterest|redditbot|Googlebot|bingbot|Applebot).*" }
+      ],
+      "dest": "/api/card"
+    }
+  ]
+}

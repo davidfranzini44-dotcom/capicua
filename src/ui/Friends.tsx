@@ -4,7 +4,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { LEAVER_XP, levelFromXp } from '../../supabase/functions/_shared/table.ts';
 import { useI18n } from '../i18n';
 import { api, ApiError, type Profile } from '../lib/supabase';
-import { getShowLastSeen, setShowLastSeen } from '../lib/presence';
+import { getShowLastSeen, getTableNotices, setShowLastSeen, setTableNotices } from '../lib/presence';
 import type { Push } from '../lib/push';
 import { inviteKey, inviteStanding, useSocial, type Friend, type Invite, type InviteStanding, type InviteTarget, type Social } from '../lib/social';
 import { useSeat, type MyTable } from '../lib/seating';
@@ -232,6 +232,29 @@ export function PushRow({ push }: { push: Push }) {
   );
 }
 
+/** Settings: «Fulano abrió una mesa» notices from my friends (on unless turned off). */
+export function TableNoticesRow({ uid }: { uid: string }) {
+  const { t } = useI18n();
+  const [on, setOn] = useState<boolean | null>(null);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    let live = true;
+    getTableNotices(uid).then((v) => { if (live) setOn(v); }, () => { if (live) setOn(true); });
+    return () => { live = false; };
+  }, [uid]);
+  const toggle = async (v: boolean) => {
+    setBusy(true);
+    setOn(v);
+    try { await setTableNotices(v); } catch { setOn(!v); } finally { setBusy(false); }
+  };
+  return (
+    <label className="setting-row push-row">
+      <span>📣 {t.social.tableNotices}<small>{t.social.tableNoticesHint}</small></span>
+      <input type="checkbox" checked={on ?? true} disabled={busy || on === null} onChange={(e) => toggle(e.target.checked)} />
+    </label>
+  );
+}
+
 /** Settings: let other players see when I was last online (on unless turned off). */
 export function LastSeenRow() {
   const { t } = useI18n();
@@ -261,12 +284,15 @@ export function LastSeenRow() {
  * never leaves me sitting alone at a table I can't see. Still waiting at a table of my own
  * (`myTable`)? The first choice is to bring them there.
  */
-export function QuickInviteSheet({ friend, myTable, onClose, onRoom, onCustom, onShareGame }: {
-  /** The friend to invite. Without one (the «Invitar» button on Inicio): just open my table — inviting happens there. */
+export function QuickInviteSheet({ friend, myTable, onClose, onRoom, onCustom, onShareGame, onCode, onNight }: {
+  /** The friend to invite. Without one («Con amigos» on Inicio): just open my table — inviting happens there. */
   friend?: Friend | null;
   myTable?: MyTable | null; onClose: () => void; onRoom: (roomId: string) => void; onCustom: (friendId?: string) => void;
   /** Without a friend: the old "share the game's address" stays as the last, quiet option. */
   onShareGame?: () => void;
+  /** Without a friend: «Tengo un código» and «Poner una noche de dominó», the other two ways to play with friends. */
+  onCode?: () => void;
+  onNight?: () => void;
 }) {
   const s = useSocial();
   const seat = useSeat();
@@ -274,7 +300,10 @@ export function QuickInviteSheet({ friend, myTable, onClose, onRoom, onCustom, o
   const errText = useErrorText();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  /** Opening my table for whoever comes: my friends' phones can be told (on unless unticked). */
+  const [announce, setAnnounce] = useState(true);
   if (!s) return null;
+  const tell = !friend && s.friends.length > 0;
   const run = async (fn: () => Promise<string | null>) => {
     setBusy(true);
     setError(null);
@@ -292,6 +321,7 @@ export function QuickInviteSheet({ friend, myTable, onClose, onRoom, onCustom, o
         ? { ruleset: 'arcade', turnSeconds: 25, visibility: 'private' }
         : { mode, stake: 0, target: 100, turnSeconds: 25, visibility: 'private' },
       ...(friend ? { invite: friend.id } : {}),
+      ...(tell && announce ? { announce: true } : {}),
     });
     return r?.roomId ?? null;
   });
@@ -308,7 +338,19 @@ export function QuickInviteSheet({ friend, myTable, onClose, onRoom, onCustom, o
       <button className="btn primary wide" disabled={busy} onClick={() => start('1v1')}>🤝 {t.modes['1v1'].name} · {t.free}</button>
       <button className="btn primary wide" disabled={busy} onClick={() => start('2v2')}>🤝 {t.modes['2v2'].name} · {t.free}</button>
       <button className="btn primary wide arcade-invite" disabled={busy} onClick={() => start('arcade')}>⚡ {t.arcade.name} · {t.free}</button>
+      {tell && (
+        <label className="announce-check">
+          <input type="checkbox" checked={announce} onChange={(e) => setAnnounce(e.target.checked)} />
+          <span>📣 {t.social.announce}<small>{t.social.announceHint}</small></span>
+        </label>
+      )}
       <button className="btn ghost wide" disabled={busy} onClick={() => onCustom(friend?.id)}>⚙️ {t.social.customTable}</button>
+      {!friend && (onCode || onNight) && (
+        <div className="quick-more">
+          {onCode && <button className="btn ghost" disabled={busy} onClick={onCode}>🔑 {t.social.haveCode}</button>}
+          {onNight && <button className="btn ghost" disabled={busy} onClick={onNight}>🌙 {t.social.setNight}</button>}
+        </div>
+      )}
       {!friend && onShareGame && <button className="link-btn share-game" disabled={busy} onClick={onShareGame}>{t.social.shareGame}</button>}
       {error && <p className="error">{error}</p>}
     </Sheet>

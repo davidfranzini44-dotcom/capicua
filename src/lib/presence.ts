@@ -60,6 +60,16 @@ export async function setShowLastSeen(show: boolean) {
   if (error) throw error;
 }
 
+/** «Fulano abrió una mesa» notices: on unless I turned them off. */
+export async function getTableNotices(uid: string): Promise<boolean> {
+  const { data } = await supabase.from('profiles').select('friend_table_notices').eq('id', uid).maybeSingle();
+  return (data as { friend_table_notices?: boolean } | null)?.friend_table_notices ?? true;
+}
+export async function setTableNotices(on: boolean) {
+  const { error } = await supabase.rpc('set_friend_table_notices', { p_on: on });
+  if (error) throw error;
+}
+
 /** "hace 5 minutos" / "5 minutes ago". */
 export function timeAgo(at: number, lang: string, justNow: string) {
   const s = Math.max(0, (Date.now() - at) / 1000);

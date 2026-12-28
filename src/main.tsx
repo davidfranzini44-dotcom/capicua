@@ -4,6 +4,7 @@ import './lib/skin' // the look (El patio / clásico) and the December skin, bef
 import './index.css'
 import './ui/patio.css'
 import './ui/patio-screens.css'
+import './ui/extras.css'
 import './lib/install' // catch the browser's install prompt from the very start
 import App from './App.tsx'
 

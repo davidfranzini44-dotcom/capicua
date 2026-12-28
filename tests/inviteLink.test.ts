@@ -19,7 +19,7 @@ describe('linkInvite', () => {
   });
 
   it('no invitation in an ordinary address', () => {
-    for (const plain of ['', '?', '?tab=tables', '?ver=abc', '?look=clasico&navidad=1']) expect(linkInvite(plain)).toBeNull();
+    for (const plain of ['', '?', '?tab=tables', '?ver=abc', '?look=clasico&navidad=1', '?noche=', '?noche=ABCDE']) expect(linkInvite(plain)).toBeNull();
   });
 
   it('malformed codes are not invitations', () => {

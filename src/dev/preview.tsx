@@ -17,6 +17,7 @@ import '../lib/skin';
 import '../index.css';
 import '../ui/patio.css';
 import '../ui/patio-screens.css';
+import '../ui/extras.css';
 import { CodeSheet, CoinsSheet, CustomForm, InGameSheet, MainScreen, NamePrompt, SignIn, OpenTablesCard, PhotoPicker, ProfileTab, QueueScreen, RankingList, RenameSheet, TablesTab, type OpenTable, type RankRow } from '../ui/Online';
 import { OnlineTable, Pregame, ProfileCard } from '../ui/RoomScreen';
 import { ChestReveal, ChestSlots } from '../ui/Chests';
@@ -40,7 +41,13 @@ import { FriendsSection, InviteFriendsSheet, InviteToast, PushRow, QuickInviteSh
 import { MissionsSheet } from '../ui/Missions';
 import type { Missions, Mission } from '../lib/missions';
 import type { Push } from '../lib/push';
-import { ArcadeSheet, GameShell, HomeTab, ModeSheet, RulesSheet, SettingsSheet, TopBar } from '../ui/MainScreen';
+import { ArcadeSheet, GameShell, HomeTab, ModeSheet, MoreModesSheet, RulesSheet, SettingsSheet, TopBar } from '../ui/MainScreen';
+import { NightFormSheet, NightScreen } from '../ui/Night';
+import type { NightCard, NightLook, NightView } from '../lib/nights';
+import { PushNudge } from '../ui/PushNudge';
+import { cardFonts, drawResultCard } from '../lib/resultCard';
+import { drawOgImage } from './ogImage';
+import { resultCardOf, ShareResultButton } from '../ui/ShareResult';
 import type { MyTable } from '../lib/seating';
 import { PrizeBanner, PrizeClaimSheet } from '../ui/Prizes';
 import type { PrizeClaim } from '../lib/prizes';
@@ -159,6 +166,26 @@ function data(over: Partial<RoomData>): RoomData {
 }
 
 const fakePush = (state: Push['state']): Push => ({ state, ready: true, busy: false, issue: null, toggle: async () => {}, refresh: async () => {} });
+
+/** A noche de dominó three days out, at 8 at night. */
+const nightAt = (days: number, minutes = 0) => {
+  if (minutes) return Date.now() + minutes * 60_000;
+  const d = new Date();
+  d.setDate(d.getDate() + days);
+  d.setHours(20, 0, 0, 0);
+  return d.getTime();
+};
+const sampleNights: NightCard[] = [{ code: 'QWERTY', name: 'Viernes de dominó', mode: '2v2', startsAt: nightAt(3), host: 'Yokasta', isHost: false, going: 5, state: 'upcoming' }];
+
+/** The picture «Compartir resultado» makes, drawn straight onto the page. */
+function ResultCardPreview({ card }: { card: Parameters<typeof drawResultCard>[1] | 'og' }) {
+  const [ready, setReady] = useState(false);
+  useEffect(() => { cardFonts().then(() => setReady(true)); }, []);
+  return (
+    <canvas id="result-card" data-ready={ready || undefined} style={{ width: card === 'og' ? '100vw' : 'min(100vw, 100vh)', display: 'block', margin: '0 auto' }}
+      ref={(el) => { if (el && ready) { if (card === 'og') drawOgImage(el); else drawResultCard(el, card); } }} />
+  );
+}
 /** Today's missions: the easy one ready to collect, the medium one done, the hard one under way. */
 function fakeMissions(): Missions {
   const resets = new Date(Date.now() + (5 * 60 + 12) * 60_000).toISOString();
@@ -592,7 +619,7 @@ function Screen({ s }: { s: string }) {
       return (
         <div className="game-shell"><main className="game-body tab-home">
           <HomeTab profile={profile} guest={false} online dailyReady onResume={noop} onDaily={noop} onAvatar={noop}
-            onMode={noop} chests={null} prizeBanner={<PrizeBanner claims={[claim]} onOpen={noop} />} />
+            onPlayNow={noop} onFriends={noop} onMore={noop} onNight={noop} chests={null} prizeBanner={<PrizeBanner claims={[claim]} onOpen={noop} />} />
         </main></div>
       );
     }
@@ -619,7 +646,7 @@ function Screen({ s }: { s: string }) {
     return (
       <div className="game-shell"><main className="game-body tab-home">
         <HomeTab profile={profile} guest={false} online dailyReady onResume={noop} onDaily={noop} onAvatar={noop}
-          onMode={noop} chests={null}
+          onPlayNow={noop} onFriends={noop} onMore={noop} onNight={noop} chests={null}
           tournaments={<EventMedals list={featured} onOpen={noop} />} />
       </main></div>
     );
@@ -792,8 +819,11 @@ function Screen({ s }: { s: string }) {
       <TableView view={publicState(g)} myHand={[]} mySeat={0} names={['', 'Yokasta', 'Robert', 'Kirsy']} onPlay={noop} onNextHand={noop} onExit={noop}
         chat={{}} onChat={noop} showXp
         resultNote={<><div className="reward chips up"><span>🪙</span><b>+1,000</b></div>
-          <div className="reward chest"><ChestArtPreview /><b>Cofre de plata</b></div></>}
-        endActions={<><button className="btn primary">Jugar otra</button><button className="btn ghost">Salir</button></>}
+          <div className="reward chest"><ChestArtPreview /><b>Cofre de plata</b></div>
+          {s.includes('aviso') && <PushNudge uid="me" where="result" why={strings('es').push.nudgeGame} push={fakePush('off')} />}</>}
+        endActions={<><button className="btn primary">Jugar otra</button>
+          {won && <ShareResultButton view={publicState(g)} mySeat={0} name={(seat) => ['Wilfri', 'Yokasta', 'Robert', 'Kirsy'][seat]} />}
+          <button className="btn ghost">Salir</button></>}
         sponsor={sponsored ? FAKE_SPONSOR : undefined} onSponsorTap={sponsored ? noop : undefined} />
     );
   }
@@ -932,7 +962,53 @@ function Screen({ s }: { s: string }) {
       : s === 'welcome-buscando' ? undefined
       : s === 'welcome-sin' ? null
       : base;
+    if (s.startsWith('welcome-noche')) {
+      // …by a noche de dominó's link: welcome-noche | welcome-noche-cancelada | welcome-noche-nohay | welcome-noche-buscando.
+      const look: NightLook = { code: 'QWERTY', name: 'Viernes de dominó', mode: '2v2', startsAt: nightAt(3), host: 'Yokasta', going: 5, cancelled: s.endsWith('cancelada'), state: 'upcoming' };
+      return <SignIn onBack={noop} known={{ peek: null, night: s.endsWith('nohay') ? 'gone' : s.endsWith('buscando') ? undefined : look }} invited={{ kind: 'night', code: 'QWERTY' }} />;
+    }
     return <SignIn onBack={noop} known={{ peek }} invited={s === 'welcome-torneo' ? { kind: 'tournament', code: 'PAREJ' } : { kind: 'table', code: 'KSNP' }} />;
+  }
+  if (s.startsWith('noche')) {
+    // A noche de dominó's screen: noche (a guest who hasn't answered) | noche-voy | noche-no | noche-mia (the host)
+    // | noche-abierta (15 minutes before: nobody opened the table yet) | noche-mesa (a table with 2 of 4) | noche-llena
+    // | noche-cancelada | noche-pasada | noche-nohay | noche-larga (long names, 12 people) | noche-nueva (the sheet to set one)
+    // | noche-avisos-on (notifications already on: no card).
+    if (s === 'noche-nueva') {
+      return <><Screen s="inicio" /><NightFormSheet onClose={noop} onCreated={noop} create={async () => ({ code: 'QWERTY' })} /></>;
+    }
+    const people = ['Yokasta', 'Robert', 'Kirsy', 'Wilfri', 'Chelo', 'Papo', 'Maximiliano9', 'Fior', 'Juan', 'Luz', 'Pedro', 'Altagracia'];
+    const going = (n: number) => people.slice(0, n).map((name, i) => ({ id: name === 'Wilfri' ? 'me' : `p${i}`, name, avatar: i % 3 === 0 ? face(['#d9534f', '#3b7dd8', '#7a3d8f'][i % 3]) : null }));
+    const open = s.includes('abierta') || s.includes('mesa') || s.includes('llena');
+    const mine = s.includes('mia');
+    const base: NightView = {
+      code: 'QWERTY', name: s.includes('larga') ? 'La noche de los compadres 2026' : 'Viernes de dominó', mode: '2v2',
+      startsAt: s.includes('pasada') ? Date.now() - 6 * 3_600_000 : open ? nightAt(0, 9) : nightAt(3),
+      host: mine ? 'Wilfri' : s.includes('larga') ? 'Maximiliano9' : 'Yokasta', isHost: mine, cancelled: s.includes('cancelada'),
+      state: s.includes('pasada') ? 'over' : open ? 'open' : 'upcoming',
+      going: going(s.includes('larga') ? 12 : s.includes('voy') || mine || open ? 4 : 3).filter((g) => g.id !== 'me' || s.includes('voy') || mine || open),
+      declined: s.includes('larga') ? 3 : 1,
+      me: mine || s.includes('voy') || open ? 'going' : s.includes('-no') && !s.includes('nohay') ? 'no' : null,
+      table: s.includes('mesa') ? { code: 'KSNP', phase: 'lobby', seated: 2, seats: 4 } : s.includes('llena') ? { code: 'KSNP', phase: 'playing', seated: 4, seats: 4 } : null,
+    };
+    return <NightScreen code="QWERTY" uid="me" onBack={noop} onRoom={noop} known={s === 'noche-nohay' ? 'gone' : base} push={fakePush(s.includes('avisos-on') ? 'on' : 'off')} />;
+  }
+  if (s === 'mas-modos') return <><Screen s="inicio" /><MoreModesSheet onMode={noop} onArcade={noop} onPractice={noop} onTournaments={noop} onClose={noop} /></>;
+  if (s.startsWith('aviso-')) {
+    // The "turn on notifications" card where it shows: aviso-off | aviso-denied | aviso-install.
+    const state = s.endsWith('denied') ? 'denied' : s.endsWith('install') ? 'install' : 'off';
+    return <div className="screen"><PushNudge uid="me" where={s} why={strings('es').push.nudgeInvite} push={fakePush(state)} /><PushNudge uid="me" where={`${s}2`} why={strings('es').night.nudge} push={fakePush(state)} /></div>;
+  }
+  // The picture chat apps show beside a link to the game (tools/og.mjs turns it into public/og.png).
+  if (s === 'og') return <ResultCardPreview card="og" />;
+  if (s.startsWith('foto')) {
+    // The picture for the group after a win: foto (2 vs 2) | foto-1v1 | foto-ffa | foto-larga (long names) | foto-arcade.
+    const mode: Mode = s.includes('1v1') ? '1v1' : s.includes('ffa') ? 'ffa' : '2v2';
+    let g = newGame(Math.random, publicRules(mode)) as GameState;
+    g = { ...g, rules: { ...g.rules, target: mode === '2v2' ? 200 : 100 }, scores: mode === 'ffa' ? [104, 61, 88, 35] : mode === '1v1' ? [108, 74] : [205, 160], winner: 0, handNo: 11,
+      tally: { ...g.tally, capicuas: mode === 'ffa' ? [2, 0, 1, 0] : [2, 1], hands: mode === 'ffa' ? [5, 2, 3, 1] : [7, 4] } };
+    const names = s.includes('larga') ? ['Maximiliano9', 'Altagracia77', 'Bienvenido_RD', 'Encarnación12'] : ['Wilfri', 'Yokasta', 'Robert', 'Kirsy'];
+    return <ResultCardPreview card={resultCardOf(strings('es'), publicState(g), 0, (seat) => names[seat]).card} />;
   }
   if (s === 'invitar' || s === 'invitar-mine') {
     // «Invitar» on Inicio: open my table (inviting happens there). invitar-mine: I already have one open.
@@ -940,7 +1016,7 @@ function Screen({ s }: { s: string }) {
     return (
       <SocialContext.Provider value={fakeSocial()}>
         <Screen s={mine ? 'inicio-mesa' : 'inicio'} />
-        <QuickInviteSheet myTable={mine} onClose={noop} onRoom={noop} onCustom={noop} onShareGame={noop} />
+        <QuickInviteSheet myTable={mine} onClose={noop} onRoom={noop} onCustom={noop} onShareGame={noop} onCode={noop} onNight={noop} />
       </SocialContext.Provider>
     );
   }
@@ -1010,7 +1086,7 @@ function Screen({ s }: { s: string }) {
       <GameShell tab="home" onTab={noop} badges={simple ? undefined : { tables: 2 }}
         top={<TopBar profile={me} onSettings={noop} onCoins={noop} onLevel={noop} onInbox={noop} inboxCount={simple ? 0 : 1} />}>
         <HomeTab profile={me} guest={guest} online dailyReady={!s.includes('reclamado')} table={seated} onResume={noop} onLeaveTable={noop}
-          onDaily={noop} onAvatar={noop} onMode={noop} onArcade={simple ? undefined : noop} onLinkGoogle={guest ? noop : undefined}
+          onDaily={noop} onAvatar={noop} onPlayNow={noop} onFriends={noop} onMore={noop} onNight={noop} nights={s.includes('noche') ? sampleNights : undefined} onOpenNight={noop} onLinkGoogle={guest ? noop : undefined}
           notice={s.includes('aviso') ? 'No se pudo salir de la mesa. Revisa tu conexión y toca «Salir de la mesa» otra vez.' : undefined}
           missions={simple ? undefined : { done: 2, total: 3, claimable: 2, onOpen: noop }}
           tournaments={s.includes('torneo') ? <EventMedals onOpen={noop} list={([
@@ -1104,7 +1180,7 @@ function Screen({ s }: { s: string }) {
       <GameShell tab="home" onTab={noop} top={<TopBar profile={profile} onSettings={noop} onCoins={noop} onLevel={noop} />}>
         <HomeTab profile={profile} guest={false} online dailyReady table={table} onResume={noop} onLeaveTable={noop} onDaily={noop} onAvatar={noop}
           notice={s === 'home-table-notice' ? 'No se pudo salir de la mesa. Revisa tu conexión y toca «Salir de la mesa» otra vez.' : undefined}
-          onMode={noop} onArcade={noop} chests={null} />
+          onPlayNow={noop} onFriends={noop} onMore={noop} onNight={noop} chests={null} />
       </GameShell>
     );
   }
@@ -1153,6 +1229,8 @@ function Screen({ s }: { s: string }) {
     return <QueueScreen stake={s === 'queue' ? 1000 : 0} mode="2v2" onMatched={noop} onCancel={noop} onPractice={noop} onCustom={noop} />;
   }
   if (s === 'custom-form') return <CustomForm profile={profile} onBack={noop} onCreated={noop} />;
+  // …by someone with friends: «Avisar a mis amigos» shows.
+  if (s === 'custom-form-amigos') return <SocialContext.Provider value={fakeSocial()}><CustomForm profile={profile} onBack={noop} onCreated={noop} /></SocialContext.Provider>;
   if (s === 'profile' || s === 'profile-online') {
     return <ProfileCard stats={{ id: 'x', display_name: 'Yokasta', xp: 6_200, games: 214, wins: 131, capicuas: 58, pollonas: 7, biggest_pot: 12_000, tournaments_won: 2, avatar_url: face('#c0487a'), chips: 48_250 }}
       online={s === 'profile-online'} onClose={noop} />;
@@ -1293,7 +1371,7 @@ function Screen({ s }: { s: string }) {
     return (
       <div className="game-shell"><main className="game-body tab-home">
         <HomeTab profile={profile} guest={false} online dailyReady onResume={noop} onDaily={noop} onAvatar={noop}
-          onMode={noop} chests={null} missions={{ done: 2, total: 3, claimable: 1, onOpen: noop }} />
+          onPlayNow={noop} onFriends={noop} onMore={noop} onNight={noop} chests={null} missions={{ done: 2, total: 3, claimable: 1, onOpen: noop }} />
       </main></div>
     );
   }
