@@ -187,3 +187,15 @@ html[data-look=patio] .invite-welcome .night-welcome-name { font: 800 1.15rem/1.
   .ask-push { gap: 7px; padding-left: 9px; }
   .ask-push .ask-push-on { padding-left: 10px; padding-right: 10px; }
 }
+
+/* ---------- house players ---------- */
+.house-mark { display: inline-flex; align-items: center; gap: 6px; margin: 2px 0 0; padding: 4px 10px; border-radius: 999px; background: rgba(255,255,255,.08); color: var(--muted); font-size: .8rem; font-weight: 700; }
+.house-mark .house-icon { flex: none; }
+.house-about { margin: 0; max-width: 30ch; text-align: center; }
+.entry-house { display: inline-flex; align-items: center; margin-left: 4px; color: var(--muted); vertical-align: -1px; }
+html[data-look=patio] .house-mark { background: rgba(255,224,125,.14); color: var(--p-chalkY); font: 800 .8rem/1 var(--p-label); padding: 6px 11px 4px; }
+.br-house { all: unset; cursor: pointer; }
+.br-house:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; border-radius: 4px; }
+.podium-passed { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 12px; margin: 4px 0 0; font-size: .86rem; }
+.podium-passed small { flex: 1 0 100%; text-align: center; color: var(--muted); }
+.champion-plain { color: rgba(255, 255, 255, .82) !important; }

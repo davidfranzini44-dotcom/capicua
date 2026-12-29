@@ -1,6 +1,7 @@
 import type { RealtimeChannel } from '@supabase/supabase-js';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Mode, Rules, Seat, Tile } from '../../supabase/functions/_shared/domino.ts';
+import { remark } from '../../supabase/functions/_shared/house.ts';
 import type { PublicState, SideBetKind } from '../../supabase/functions/_shared/table.ts';
 import { playPhrase, type PhraseId } from '../quickchat';
 import { OUT_OF_APP_MS, type TableAlert } from './fairPlay';
@@ -34,6 +35,8 @@ export interface SeatRow {
   ready: boolean;
   away: boolean;
   left_game: boolean;
+  /** A house player's picture (a path on this site); people's pictures come from their profile. */
+  avatar?: string | null;
 }
 
 export interface GameRow {
@@ -59,7 +62,7 @@ export interface SideBetRow {
 }
 
 const ROOM_COLS = 'id, code, kind, mode, rules, stake, turn_seconds, visibility, host, phase, phase_ends_at, current_game, tournament_id';
-const SEAT_COLS = 'seat, user_id, is_bot, name, level, ready, away, left_game';
+const SEAT_COLS = 'seat, user_id, is_bot, name, level, ready, away, left_game, avatar';
 const GAME_COLS = 'id, public_state, version, stake, pot, turn_ms, auto_delay_ms, settled, sponsor_id';
 
 export interface RoomOptions {
@@ -108,13 +111,31 @@ export function useRoom(roomId: string, uid: string, opts: RoomOptions = {}) {
   const gameId = useRef<string | null>(null);
   const version = useRef(-1);
   const channel = useRef<RealtimeChannel | null>(null);
+  /** The table as it was before the latest move, and who sits where: what a house player's remark is worked out from. */
+  const seen = useRef<{ id: string; version: number; state: PublicState } | null>(null);
+  const seated = useRef<SeatRow[]>([]);
+  const talk = useRef(new Set<ReturnType<typeof setTimeout>>());
 
   const acceptGame = useCallback((g: GameRow) => {
     if (g.id === gameId.current && g.version <= version.current) return;
+    const before = seen.current;
+    seen.current = { id: g.id, version: g.version, state: g.public_state };
     gameId.current = g.id;
     version.current = g.version;
     setGame({ ...g, pot: Number(g.pot) });
     setReceivedAt(Date.now());
+    // House players' table talk comes from the move itself, so every phone at the table hears the
+    // same thing with nothing sent. Only for a move seen as it happened (not after coming back).
+    if (!before || before.id !== g.id || g.version - before.version > 2) return;
+    const said = remark(g.id, before.state, g.public_state,
+      seated.current.map((s) => ({ seat: s.seat, userId: s.user_id, name: s.name, isBot: s.is_bot, away: s.away })));
+    if (!said) return;
+    const timer = setTimeout(() => {
+      talk.current.delete(timer);
+      setChat((c) => ({ ...c, [said.seat]: { id: said.id, at: Date.now() } }));
+      playPhrase(said.id, said.seat);
+    }, said.delayMs);
+    talk.current.add(timer);
   }, []);
 
   const loadGame = useCallback(async (id: string) => {
@@ -128,7 +149,9 @@ export function useRoom(roomId: string, uid: string, opts: RoomOptions = {}) {
 
   const loadSeats = useCallback(async () => {
     const { data } = await supabase.from('room_seats').select(SEAT_COLS).eq('room_id', roomId).order('seat');
-    if (data) setSeats(data as SeatRow[]);
+    if (!data) return;
+    seated.current = data as SeatRow[];
+    setSeats(data as SeatRow[]);
   }, [roomId]);
 
   /** After a reload: who is still out of the app (no announcement for old news). */
@@ -241,6 +264,8 @@ export function useRoom(roomId: string, uid: string, opts: RoomOptions = {}) {
       window.removeEventListener('offline', onOffline);
       window.removeEventListener('online', onOnline);
       clearInterval(every);
+      talk.current.forEach(clearTimeout);
+      talk.current.clear();
       supabase.removeChannel(ch);
     };
   }, [roomId, uid, shared, loadAll, loadSeats, loadBets, loadGame, acceptGame]);

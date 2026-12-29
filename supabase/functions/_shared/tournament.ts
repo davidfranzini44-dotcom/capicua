@@ -289,6 +289,57 @@ export function bracketSize(entries: number): number {
 
 export const roundCount = (entries: number) => Math.log2(bracketSize(entries));
 
+// ---------- house players in a tournament ----------
+
+export const HOUSE_FILL = {
+  /** Real people it still takes for the tournament to run at all. */
+  minPeople: 2,
+  /** A filled bracket is never smaller than this: semifinals and a final. */
+  minEntries: 4,
+  /** A match between two house entries is settled by the clock after this long (while people are still in the bracket)… */
+  matchMs: [4 * 60_000, 8 * 60_000] as const,
+  /** …or this soon, when the people it would keep waiting are done (or nobody real is left in the bracket). */
+  hurryMs: [20_000, 40_000] as const,
+};
+
+/**
+ * A free tournament anyone can join never fails for lack of people: house players take the
+ * empty spots. Never where something is at stake between people — a buy-in or a real prize —
+ * and not in a private tournament, which is a group of friends.
+ */
+export const fillsWithHouse = (t: { buyIn: number; realPrize: string | null; official: boolean; visibility: Visibility }) =>
+  t.buyIn === 0 && !t.realPrize && (t.official || t.visibility === 'public');
+
+/** How many entries a filled bracket has: the next full bracket, with no byes. */
+/**
+ * A trophy, and the champion's and runner-up's XP, are for an official tournament or one with
+ * at least four real people in it: two friends cannot collect trophies off the house players.
+ * (Before house players a tournament never ran with fewer than four, so nothing changes there.)
+ */
+export const givesTrophy = (official: boolean, people: number) => official || people >= TOURNAMENT.minPlayers;
+
+export const filledBracket = (entries: number) => Math.max(HOUSE_FILL.minEntries, bracketSize(entries));
+
+/**
+ * Who the pot goes to. A house player never takes a prize: if one stood in first or second
+ * place, the places pass down to the best-placed entries with a real person in them (two
+ * knocked out in the same round share). With real people in both places nothing changes.
+ * `players`: the people of an entry (none: a house entry); placements as the bracket left them.
+ */
+export function prizeTakers(
+  entries: { id: string; players: string[]; placement: number | null }[], champion: string | null, runnersUp: string[],
+): { first: string[]; second: string[] } {
+  const byId = new Map(entries.map((e) => [e.id, e]));
+  const people = (ids: string[]) => ids.flatMap((id) => byId.get(id)?.players ?? []);
+  const house = (id: string) => (byId.get(id)?.players.length ?? 0) === 0;
+  const passedDown = (champion !== null && house(champion)) || runnersUp.some(house);
+  if (!passedDown) return { first: champion ? people([champion]) : [], second: people(runnersUp) };
+  const real = entries.filter((e) => e.players.length > 0 && e.placement !== null);
+  const places = [...new Set(real.map((e) => e.placement!))].sort((a, b) => a - b);
+  const at = (p: number | undefined) => (p === undefined ? [] : real.filter((e) => e.placement === p).flatMap((e) => e.players));
+  return { first: at(places[0]), second: at(places[1]) };
+}
+
 function shuffle<T>(xs: T[], rng: () => number): T[] {
   const a = [...xs];
   for (let i = a.length - 1; i > 0; i--) {

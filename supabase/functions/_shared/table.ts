@@ -3,6 +3,7 @@
 // matchmaking. Pure functions — the edge function does the I/O.
 
 import { chooseArcadeMove, chooseMove } from './bot.ts';
+import { momentOf, styleOf, TASTES, thinkMs } from './house.ts';
 import {
   arcadeRules, canRescue, forcedMove, isPollona, legalMoves, PASE_SALIDA, playerCount, sideOf, standings,
   type GameState, type Mode, type Move, type Rules, type Ruleset, type Seat,
@@ -34,8 +35,9 @@ export function publicState(s: GameState): PublicState {
 // ---------- timing ----------
 
 export const TIMING = {
+  /** The computer at the practice table. At a real table each house player has its own rhythm (house.ts), never quicker than this. */
   botMs: 900,
-  /** A bot that opens a freshly dealt hand waits this long instead of botMs: the table shows the fichas being shuffled and dealt first. */
+  /** A bot that opens a freshly dealt hand waits at least this long: the table shows the fichas being shuffled and dealt first. */
   dealMs: 2300,
   drawMs: 550,
   autoPassMs: 1300,
@@ -67,11 +69,19 @@ export function autoDelay(s: GameState, seats: SeatInfo[], turnMs: number): numb
   const seat = seats.find((x) => x.seat === s.turn)!;
   const forced = forcedMove(s, s.turn);
   // Arcade: stuck but a power could still help — a person gets the whole turn to decide.
-  if (forced && canRescue(s, s.turn)) return seat.isBot ? TIMING.botMs : seat.away ? TIMING.awayMs : turnMs;
+  if (forced && canRescue(s, s.turn)) return seat.isBot ? botDelay(s, seat, 1, turnMs) : seat.away ? TIMING.awayMs : turnMs;
   if (forced) return forced.type === 'draw' ? TIMING.drawMs : TIMING.autoPassMs;
-  // A bot that opens the hand lets the deal be seen; from its second move on, and for people, nothing changes.
-  return seat.isBot ? (freshDeal(s) ? TIMING.dealMs : TIMING.botMs) : seat.away ? TIMING.awayMs : turnMs;
+  // A bot that opens the hand lets the deal be seen first; for people nothing changes.
+  if (!seat.isBot) return seat.away ? TIMING.awayMs : turnMs;
+  return Math.max(freshDeal(s) ? TIMING.dealMs : 0, botDelay(s, seat, legalMoves(s, s.turn).length, turnMs));
 }
+
+/**
+ * A house player takes its time like anyone would: its own rhythm, longer with more to choose
+ * from, a pause now and then (house.ts). The same answer whenever the same position is asked
+ * about, because `tick` works it out again to know whether the move is due.
+ */
+const botDelay = (s: GameState, seat: SeatInfo, options: number, turnMs: number) => thinkMs(seat.name, options, momentOf(s), turnMs);
 
 export type AutoAction =
   | { kind: 'move'; move: Move; /** a present human ran out of time */ strike: boolean }
@@ -88,11 +98,13 @@ export function autoAction(s: GameState, seats: SeatInfo[], turnMs: number, last
   if (delay === null || now - lastMoveAt < delay) return null;
   if (s.handResult) return { kind: 'nextHand' };
   const seat = seats.find((x) => x.seat === s.turn)!;
+  // A house player plays its own way; a person the server moves for gets the plain choice.
+  const taste = seat.isBot ? TASTES[styleOf(seat.name)] : undefined;
   // Bots use their powers; the server never spends a person's charge for them.
-  if (s.arcade && seat.isBot) return { kind: 'move', move: chooseArcadeMove(s, s.turn), strike: false };
+  if (s.arcade && seat.isBot) return { kind: 'move', move: chooseArcadeMove(s, s.turn, Math.random, taste), strike: false };
   const forced = forcedMove(s, s.turn);
   if (forced) return { kind: 'move', move: forced, strike: false };
-  return { kind: 'move', move: chooseMove(s, s.turn), strike: !seat.isBot && !seat.away };
+  return { kind: 'move', move: chooseMove(s, s.turn, Math.random, taste), strike: !seat.isBot && !seat.away };
 }
 
 // ---------- rooms & rules ----------
@@ -129,10 +141,11 @@ export function botFillWaitMs(mode: Mode, stake: number, people: number): number
 }
 
 /**
- * A public table with one person and three bots is a game to pass the time: it earns
- * nothing (no XP, no record, no chest), so nobody levels up against the bots.
+ * One person with only house players around them, at a public table or in a tournament match,
+ * is a game to pass the time: it earns nothing (no XP, no record, no chest), so nobody levels
+ * up against the house. A table someone set up themselves keeps its rewards, as it always did.
  */
-export const earnsRewards = (kind: string, people: number) => kind !== 'public' || people >= 2;
+export const earnsRewards = (kind: string, people: number) => kind === 'custom' || people >= 2;
 
 export const MODES: Mode[] = ['1v1', '2v2', 'ffa'];
 export const TARGETS = [100, 150, 200] as const;

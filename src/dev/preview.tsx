@@ -63,7 +63,8 @@ import { SponsorBacks, SponsorCard, SponsorEditor, type SponsorStatsRow } from '
 import { SponsorReportView } from '../ui/SponsorReport';
 import { ListenButton, SpectatorsSheet, useUnread } from '../ui/Spectators';
 import { ShareMatchSheet } from '../ui/ShareMatchSheet';
-import { FinalTrophy, TournamentHistoryList } from '../ui/Trophies';
+import { ChampionCelebration, FinalTrophy, TournamentHistoryList } from '../ui/Trophies';
+import { HouseCard } from '../ui/ProfileCard';
 import type { ShareLinkState } from '../lib/useShareLink';
 import { BroadcastCanvas, BroadcastSetup, ShareProblem, SharedTableView, type SharedBoard } from '../ui/SharedWatch';
 import '../ui/share.css';
@@ -649,6 +650,89 @@ function Screen({ s }: { s: string }) {
           onPlayNow={noop} onFriends={noop} onMore={noop} onNight={noop} chests={null}
           tournaments={<EventMedals list={featured} onOpen={noop} />} />
       </main></div>
+    );
+  }
+  if (s.startsWith('casa-')) {
+    // House players (the names here are samples, not the real cast):
+    // casa-mesa (a free table waiting, two of them seated) | casa-mesa-fichas (fichas at stake: they keep the "bot" tag)
+    // casa-ficha (the card that opens on a tap: the only place the mark shows) | casa-juego (at the table, mid-hand)
+    // casa-torneo (a free tournament filled up: one match plays itself) | casa-torneo-lobby (two people are enough)
+    // casa-podio (a house player won: the prize goes to the people) | casa-sin-trofeo (a small tournament: no trophy)
+    const pic = (n: string) => `/images/casa/${n}.svg`;
+    const nena = seat(2, 'Doña Nena', 8, { is_bot: true, user_id: null, ready: true, avatar: pic('04') });
+    const manolin = seat(3, 'Manolín', 3, { is_bot: true, user_id: null, ready: true, avatar: pic('03') });
+    if (s === 'casa-ficha') {
+      return (
+        <>
+          <Screen s="casa-mesa" />
+          <HouseCard player={{ name: 'Doña Nena', level: 8, avatar: pic('04') }} onClose={noop} />
+        </>
+      );
+    }
+    if (s === 'casa-mesa' || s === 'casa-mesa-fichas') {
+      const stake = s === 'casa-mesa' ? 0 : 1000;
+      const r = data({
+        room: room({ phase: 'ready', phase_ends_at: inFuture(14), stake }),
+        seats: [seat(0, 'Wilfri', 4), seat(1, 'Yokasta', 13, { ready: true }), nena, manolin],
+        online: new Set(['me', 'u-Yokasta']),
+      });
+      return <Pregame r={r} uid="me" profile={profile} voice={null} onLeave={noop} />;
+    }
+    if (s === 'casa-juego') {
+      let g = newGame(Math.random, publicRules('2v2'));
+      for (let i = 0; i < 9 && !g.handResult; i++) g = applyMove(g, chooseMove(g, g.turn));
+      const r = data({
+        room: room({ phase: 'playing', current_game: 'g1', stake: 0 }),
+        seats: [seat(0, 'Wilfri', 4), seat(1, 'Yokasta', 13), nena, manolin],
+        online: new Set(['me', 'u-Yokasta']),
+        game: { id: 'g1', public_state: publicState(g), version: 9, stake: 0, pot: 0, turn_ms: 15000, auto_delay_ms: 2400, settled: false },
+        hand: g.hands[0],
+        chat: { 2: { id: 'dale', at: Date.now() } } as never,
+      });
+      return <OnlineTable r={r} uid="me" voice={null} onLeave={noop} onPlayAnother={noop} />;
+    }
+    if (s === 'casa-sin-trofeo') {
+      return <ChampionCelebration tournament="La del colmado" names="Wilfri" prize={0} pair={false} trophy={false} onClose={noop} />;
+    }
+    const lobby = s === 'casa-torneo-lobby';
+    const over = s === 'casa-podio';
+    const cast: Record<string, { name: string; avatar: string | null; level: number }> = {
+      'house:e2:1': { name: 'Ramoncito', avatar: pic('23'), level: 14 },
+      'house:e3:1': { name: 'Yudelka', avatar: pic('10'), level: 2 },
+    };
+    const names = { me: 'Wilfri', y: 'Yokasta', 'house:e2:1': 'Ramoncito', 'house:e3:1': 'Yudelka' } as Record<string, string>;
+    const entries: EntryRow[] = [
+      { id: 'e0', player1: 'me', player2: null, eliminated_round: over ? 2 : null, placement: over ? 2 : null },
+      { id: 'e1', player1: 'y', player2: null, eliminated_round: over ? 1 : null, placement: over ? 3 : null },
+      { id: 'e2', player1: 'house:e2:1', player2: null, eliminated_round: null, placement: over ? 1 : null },
+      { id: 'e3', player1: 'house:e3:1', player2: null, eliminated_round: over ? 1 : null, placement: over ? 3 : null },
+    ];
+    const match = (id: string, round: number, slot: number, a: string | null, b: string | null, m: Partial<MatchRow>): MatchRow =>
+      ({ id, round, slot, entry_a: a, entry_b: b, room_id: null, winner: null, status: 'waiting', result: null, ready_by: null, ...m });
+    const matches: MatchRow[] = lobby ? [] : over ? [
+      match('m1', 1, 0, 'e0', 'e3', { winner: 'e0', status: 'done', result: 'played' }),
+      match('m2', 1, 1, 'e1', 'e2', { winner: 'e2', status: 'done', result: 'played' }),
+      match('m3', 2, 0, 'e0', 'e2', { winner: 'e2', status: 'done', result: 'played' }),
+    ] : [
+      match('m1', 1, 0, 'e0', 'e1', { room_id: 'r1', status: 'ready', ready_by: new Date(Date.now() + 83_000).toISOString() }),
+      match('m2', 1, 1, 'e2', 'e3', { status: 'playing' }),
+      match('m3', 2, 0, null, null, {}),
+    ];
+    const tour: TournamentRow = {
+      id: 't1', code: 'KXQTB', name: 'Torneo de la semana', host: 'adm', mode: '1v1', size: 4, buy_in: 0, rules: publicRules('1v1'),
+      turn_seconds: 25, phase: lobby ? 'lobby' : over ? 'finished' : 'playing', rounds: lobby ? null : 2, pot: 1000, champion: over ? 'e2' : null,
+      starts_at: lobby ? new Date(Date.now() + 9 * 60_000).toISOString() : null, cancel_reason: null,
+      seeding: 'random', partner_matching: 'random', visibility: 'public', official: true, featured: true, prize: 1000,
+      description: null, real_prize: null, real_prize_second: null,
+    };
+    return (
+      <div className="screen tour-screen">
+        <TournamentView tour={lobby ? { ...tour, host: 'me', official: false, featured: false, prize: 0, pot: 0, name: 'La del colmado' } : tour}
+          entries={lobby ? entries.slice(0, 2) : entries} matches={matches} names={names} uid="me" house={lobby ? {} : cast}
+          checkins={new Set(lobby ? ['me', 'y'] : [])} xp={{ me: 1_240, y: 6_200 }}
+          onEdit={noop} onPair={noop} onUnpair={noop}
+          onStart={noop} onCancel={noop} onLeave={noop} onKick={noop} onPlay={noop} onCheckIn={noop} onWatch={noop} />
+      </div>
     );
   }
   if (s.startsWith('tournament-')) {

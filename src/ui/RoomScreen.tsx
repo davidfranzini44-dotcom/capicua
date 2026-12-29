@@ -3,6 +3,7 @@ import { seatsOf, sideOf, type Mode, type Move, type Ruleset, type Seat } from '
 import {
   botsAllowed, customBotsAllowed, customMinHumans, earnsRewards, levelFromXp, rivalBonus, SIDE_BET_KINDS, sideBetLimit, sideBetMultiplier, voiceRoomFor, type SideBetKind,
 } from '../../supabase/functions/_shared/table.ts';
+import { tagsHousePlayers } from '../../supabase/functions/_shared/house.ts';
 import { useI18n } from '../i18n';
 import { OUT_OF_APP_MS, useFairPlay, type TableAlert } from '../lib/fairPlay';
 import { forgetTable, rememberTable } from '../lib/lastTable';
@@ -24,7 +25,7 @@ import { Avatar, ChipBalance, LevelBadge, useErrorText } from './common';
 import { InvitedStrip, InviteFriendsSheet } from './Friends';
 import { PushNudge } from './PushNudge';
 import { ShareResultButton } from './ShareResult';
-import { ProfileCard } from './ProfileCard';
+import { HouseCard, ProfileCard } from './ProfileCard';
 import { ReportButton } from './Report';
 import { FinalTrophy } from './Trophies';
 import { useTournamentMatch } from '../lib/useTournament';
@@ -211,6 +212,7 @@ export function Pregame({ r, uid, profile, voice, voiceControl, onLeave }: {
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const [card, setCard] = useState<string | null>(null);
+  const [house, setHouse] = useState<SeatRow | null>(null);
   const [inviting, setInviting] = useState(false);
   const [arranging, setArranging] = useState(false);
   const [picked, setPicked] = useState<number | null>(null);
@@ -239,9 +241,10 @@ export function Pregame({ r, uid, profile, voice, voiceControl, onLeave }: {
   const enoughPeople = humansSeated.length >= requiredHumans
     && (room.kind !== 'custom' || room.stake === 0 || mode !== '2v2' || opposingHumans);
   const withBots = room.kind === 'custom' ? customBotsAllowed(mode, room.stake) : botsAllowed(mode, room.stake);
+  const tagged = tagsHousePlayers(room.stake);
   const seatNote = room.kind === 'custom' && mode === '2v2' && room.stake > 0
     ? t.botPartners
-    : !withBots ? t.peopleOnly : room.stake > 0 ? t.ffaMinTwo : t.botsFill;
+    : !withBots ? t.peopleOnly : room.stake > 0 ? t.ffaMinTwo : t.houseFill;
 
   // Teams (2v2 private tables, before the game): anyone hops to a free chair on the
   // other team; the host can swap any two chairs or shuffle.
@@ -354,10 +357,12 @@ export function Pregame({ r, uid, profile, voice, voiceControl, onLeave }: {
         mode={mode} seats={r.seats} stats={stats} hostId={room.host} uid={uid}
         showReady={room.phase !== 'countdown'} speaking={voice?.speaking} muted={voice?.status === 'on' ? voice.mutedPeers : undefined}
         canSit={room.kind === 'custom' && room.phase === 'lobby'}
-        emptyHint={withBots ? t.botsFill : t.waitingPerson}
+        emptyHint={!withBots ? t.waitingPerson : tagged ? t.botsFill : t.houseFill}
         onSit={(seat) => run(() => api('take_seat', { roomId: room.id, seat }))}
         onInvite={social && room.kind === 'custom' && room.phase === 'lobby' ? () => setInviting(true) : undefined}
         onCard={setCard}
+        tagged={tagged}
+        onHouse={setHouse}
         arrange={arranging ? { picked, onPick: pickSeat } : undefined}
       />
 
@@ -412,7 +417,7 @@ export function Pregame({ r, uid, profile, voice, voiceControl, onLeave }: {
           {social && room.kind === 'custom' && <PushNudge uid={uid} where="lobby" why={t.push.nudgeInvite} />}
           {!PATIO && startBar}
           {/* El patio already says on the felt that bots take the empty chairs. */}
-          {!(PATIO && seatNote === t.botsFill) && <p className={`fine ${withBots ? '' : 'people-only'}`}>{seatNote}</p>}
+          {!(PATIO && seatNote === t.houseFill) && <p className={`fine ${withBots ? '' : 'people-only'}`}>{seatNote}</p>}
         </>
       )}
       {room.kind === 'public' && voice && (
@@ -453,6 +458,7 @@ export function Pregame({ r, uid, profile, voice, voiceControl, onLeave }: {
           ) : undefined}
         />
       )}
+      {house && <HouseCard player={house} onClose={() => setHouse(null)} />}
       {inviting && <InviteFriendsSheet target={{ roomId: room.id }} seated={humanIds} onClose={() => setInviting(false)} />}
     </div>
   );
@@ -473,6 +479,10 @@ const shuffled = <T,>(xs: T[]) => {
 type SeatsProps = {
   mode: Mode; seats: SeatRow[]; stats: Record<string, PlayerStats>; hostId: string | null; uid: string;
   showReady: boolean; speaking?: Set<string>; canSit: boolean; emptyHint: string; onSit: (seat: number) => void; onCard: (id: string) => void;
+  /** Fichas are on the line: the house's players wear the "bot" tag. At a free table they sit like anyone else. */
+  tagged: boolean;
+  /** Tap a house player: their card, with the mark that says who seats them. */
+  onHouse: (s: SeatRow) => void;
   /** El patio: a free chair opens the invite list (when the table can invite). */
   onInvite?: () => void;
   /** People I've muted on voice (tap their card to mute or unmute). */
@@ -491,7 +501,7 @@ const FFA_CHAIRS: ChairColor[] = ['blue', 'red', 'grn', 'amb'];
  * (my partner across, in 2 vs 2). Same taps as the list: a person opens their card, a free chair
  * invites (or seats me, from its little link), and while the host arranges, two taps swap chairs.
  */
-function PatioSeats({ mode, seats, stats, hostId, uid, showReady, speaking, muted, canSit, emptyHint, onSit, onInvite, onCard, arrange }: SeatsProps) {
+function PatioSeats({ mode, seats, stats, hostId, uid, showReady, speaking, muted, canSit, emptyHint, onSit, onInvite, onCard, arrange, tagged, onHouse }: SeatsProps) {
   const { t } = useI18n();
   const order = seatsOf(mode);
   const n = order.length;
@@ -533,20 +543,20 @@ function PatioSeats({ mode, seats, stats, hostId, uid, showReady, speaking, mute
         const isReady = s.ready || (!!hostId && s.user_id === hostId);
         return (
           <div key={seat} className={`p-mesa-seat ${pos} ${s.user_id === uid ? 'me' : ''} ${talking ? 'speaking' : ''} ${pick}`}>
-            <button className="p-mesa-who" disabled={!st && !arrange} onClick={() => (arrange ? arrange.onPick(seat) : st && onCard(st.id))}>
+            <button className="p-mesa-who" disabled={!st && !arrange && !s.is_bot} onClick={() => (arrange ? arrange.onPick(seat) : st ? onCard(st.id) : s.is_bot && onHouse(s))}>
               <Chair color={color} rot={SEAT_ROT[pos]}>
                 <span className="p-pers">
                   {talking && <span className="talk-ring" aria-hidden />}
-                  <span className="p-av"><Avatar name={s.name} url={st?.avatar_url} /></span>
+                  <span className="p-av"><Avatar name={s.name} url={st ? st.avatar_url : s.avatar} /></span>
                 </span>
-                {showReady && !s.is_bot && <span className={`ready-dot ${isReady ? 'on' : ''}`}>{isReady ? '✓' : '…'}</span>}
+                {showReady && (!s.is_bot || !tagged) && <span className={`ready-dot ${isReady ? 'on' : ''}`}>{isReady ? '✓' : '…'}</span>}
               </Chair>
               <span className="p-plate">
                 <b>{s.name}</b>
                 <small>
                   {s.user_id === uid && <i className="p-you">{t.patio.you}</i>}
                   {hostId && s.user_id === hostId && <span className="p-crown" title={t.host}>👑</span>}
-                  {s.is_bot && <span className="bot-tag">{t.bot}</span>}
+                  {s.is_bot && tagged && <span className="bot-tag">{t.bot}</span>}
                   <span className="p-lvl">★ {st ? levelFromXp(st.xp) : s.level}</span>
                   {winRate !== null && <span>{winRate}%</span>}
                   {s.user_id && muted?.has(s.user_id) && <span className="muted-tag" aria-label={t.fair.unmute}>🔇</span>}
@@ -560,7 +570,7 @@ function PatioSeats({ mode, seats, stats, hostId, uid, showReady, speaking, mute
   );
 }
 
-function PlayerList({ mode, seats, stats, hostId, uid, showReady, speaking, muted, canSit, emptyHint, onSit, onCard, arrange }: SeatsProps) {
+function PlayerList({ mode, seats, stats, hostId, uid, showReady, speaking, muted, canSit, emptyHint, onSit, onCard, arrange, tagged, onHouse }: SeatsProps) {
   const { t } = useI18n();
   // Group by side: teams in 2v2, one per player otherwise.
   const groups = mode === '2v2' ? [[0, 2], [1, 3]] : seatsOf(mode).map((s) => [s]);
@@ -586,20 +596,20 @@ function PlayerList({ mode, seats, stats, hostId, uid, showReady, speaking, mute
             return (
               <button key={seat}
                 className={`player-card ${s.user_id === uid ? 'me' : ''} ${talking ? 'speaking' : ''} ${arrange ? 'pickable' : ''} ${arrange?.picked === seat ? 'picked' : ''}`}
-                disabled={!st && !arrange} onClick={() => (arrange ? arrange.onPick(seat) : st && onCard(st.id))}>
+                disabled={!st && !arrange && !s.is_bot} onClick={() => (arrange ? arrange.onPick(seat) : st ? onCard(st.id) : s.is_bot && onHouse(s))}>
                 <span className="avatar">
                   {talking && <span className="talk-ring" aria-hidden />}
-                  <Avatar name={s.name} url={st?.avatar_url} />
+                  <Avatar name={s.name} url={st ? st.avatar_url : s.avatar} />
                 </span>
                 <span className="pc-main">
-                  <b>{s.name}{hostId && s.user_id === hostId && ' 👑'}{s.is_bot && <small className="bot-tag"> {t.bot}</small>}{s.user_id && muted?.has(s.user_id) && <small className="muted-tag" aria-label={t.fair.unmute}> 🔇</small>}</b>
+                  <b>{s.name}{hostId && s.user_id === hostId && ' 👑'}{s.is_bot && tagged && <small className="bot-tag"> {t.bot}</small>}{s.user_id && muted?.has(s.user_id) && <small className="muted-tag" aria-label={t.fair.unmute}> 🔇</small>}</b>
                   {st ? <LevelBadge xp={st.xp} /> : <span className="level-badge"><b>{s.level}</b></span>}
                 </span>
                 <span className="pc-stats">
                   {winRate !== null && <small>{winRate}% {t.stats.winRate.toLowerCase()}</small>}
                   {st && st.capicuas > 0 && <small>{st.capicuas} cap.</small>}
                 </span>
-                {showReady && !s.is_bot && <span className={`ready-dot ${s.ready || (hostId && s.user_id === hostId) ? 'on' : ''}`}>{s.ready || (hostId && s.user_id === hostId) ? '✓' : '…'}</span>}
+                {showReady && (!s.is_bot || !tagged) && <span className={`ready-dot ${s.ready || (hostId && s.user_id === hostId) ? 'on' : ''}`}>{s.ready || (hostId && s.user_id === hostId) ? '✓' : '…'}</span>}
               </button>
             );
           })}
@@ -729,8 +739,9 @@ export function OnlineTable({ r, uid, voice, voiceControl, onLeave, onForfeit, o
     : 0;
   const stats = usePlayerStats(r.seats.filter((s) => s.user_id && !s.is_bot).map((s) => s.user_id!));
   const avatars = [0, 1, 2, 3].map((s) => {
-    const id = r.seats.find((x) => x.seat === s)?.user_id;
-    return (id && stats[id]?.avatar_url) || null;
+    const seat = r.seats.find((x) => x.seat === s);
+    // A person's picture is their profile's; a house player's comes with the chair.
+    return (seat?.user_id && stats[seat.user_id]?.avatar_url) || (seat?.is_bot && seat.avatar) || null;
   });
   const toSeats = (ids: Set<string>) => new Set([...ids].map((id) => seatOf.get(id)).filter((s): s is Seat => s !== undefined));
 
@@ -777,6 +788,7 @@ export function OnlineTable({ r, uid, voice, voiceControl, onLeave, onForfeit, o
   })();
   // Tapping a player opens their card: mute them on voice, add them, report them.
   const [card, setCard] = useState<string | null>(null);
+  const [house, setHouse] = useState<SeatRow | null>(null);
   const cardStats = card ? stats[card] : undefined;
   const speaking = voice ? toSeats(voice.speaking) : undefined;
   const mutedSeats = voice ? toSeats(voice.mutedPeers) : undefined;
@@ -863,7 +875,7 @@ export function OnlineTable({ r, uid, voice, voiceControl, onLeave, onForfeit, o
   // A tournament's final: the cup for the winners, silver for the others.
   const tourMatch = useTournamentMatch(room.id, room.kind === 'tournament' ? room.tournament_id : null);
   const finalTrophy = tourMatch?.final && view.winner !== null
-    ? <FinalTrophy won={view.winner === sideOf(view.rules.mode, mySeat)} tournament={tourMatch.name} pair={view.rules.mode === '2v2'} /> : null;
+    ? <FinalTrophy won={view.winner === sideOf(view.rules.mode, mySeat)} tournament={tourMatch.name} pair={view.rules.mode === '2v2'} trophy={tourMatch.trophy} /> : null;
   // A public table where I am the only person: a game to pass the time, the server gives nothing for it.
   const rewarded = earnsRewards(room.kind, r.seats.filter((s) => !s.is_bot && s.user_id).length);
   const iWon = view.winner !== null && view.winner === sideOf(view.rules.mode, mySeat);
@@ -871,7 +883,7 @@ export function OnlineTable({ r, uid, voice, voiceControl, onLeave, onForfeit, o
   const resultNote = view.winner !== null ? (
     <>
       {finalTrophy}
-      {!rewarded && <small className="bot-table-note">🤖 {t.botTable}</small>}
+      {!rewarded && !finalTrophy && <small className="bot-table-note">{t.botTable}</small>}
       {net !== null && (game.stake > 0 || net !== 0) && (
         <div className={`reward chips ${net >= 0 ? 'up' : 'down'}`}>
           <span>🪙</span><b>{net >= 0 ? '+' : '−'}{Math.abs(net).toLocaleString()}</b>
@@ -937,7 +949,8 @@ export function OnlineTable({ r, uid, voice, voiceControl, onLeave, onForfeit, o
         mutedSeats={mutedSeats}
         onSeatTap={(s) => {
           const peer = r.seats.find((x) => x.seat === s);
-          if (peer?.user_id && !peer.is_bot) setCard(peer.user_id);
+          if (peer?.is_bot) setHouse(peer);
+          else if (peer?.user_id) setCard(peer.user_id);
         }}
         away={away}
         pot={game.pot || undefined}
@@ -979,6 +992,7 @@ export function OnlineTable({ r, uid, voice, voiceControl, onLeave, onForfeit, o
           )}
         />
       )}
+      {house && <HouseCard player={house} onClose={() => setHouse(null)} />}
       {specOpen && (
         <SpectatorsSheet watchers={watcherList} count={watcherCount} uid={uid} listeners={voice?.listeners} messages={specChat.messages}
           onShare={canShare ? () => { setSpecOpen(false); setShareOpen(true); } : undefined}

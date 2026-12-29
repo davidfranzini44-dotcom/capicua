@@ -2,12 +2,14 @@ import {
   callPassBlock, comodinOptions, dobleSequences, ends, forcedMove, isDouble, legalMoves, nextSeat, pips, placeOnLine, powerBlock, sameTile, seatsOf, sideOf,
   type GameState, type Move, type Seat, type Side, type Tile,
 } from './domino.ts';
+import { PLAIN, type Taste } from './house.ts';
 
 /**
  * Heuristic bot. Uses only what a real player at the table knows:
  * its own hand, the tiles played, and who has passed on which numbers.
+ * `taste`: how much each thing weighs — a house player has its own way of playing (house.ts).
  */
-export function chooseMove(state: GameState, seat: Seat, rng: () => number = Math.random): Move {
+export function chooseMove(state: GameState, seat: Seat, rng: () => number = Math.random, taste: Taste = PLAIN): Move {
   const moves = legalMoves(state, seat);
   if (moves.length === 0) return forcedMove(state, seat)!;
   if (moves.length === 1) return moves[0];
@@ -27,20 +29,20 @@ export function chooseMove(state: GameState, seat: Seat, rng: () => number = Mat
     const rest = hand.filter((t) => !sameTile(t, m.tile));
     const newEnds = resultingEnds(e, m.tile, m.side);
     const shuts = (p: Seat) => newEnds.every((n) => state.voids[p].includes(n));
-    let score = pips(m.tile); // shed heavy tiles
-    if (isDouble(m.tile)) score += 6; // doubles are hard to place later
+    let score = pips(m.tile) * taste.pips; // shed heavy tiles
+    if (isDouble(m.tile)) score += taste.double; // doubles are hard to place later
     // Keep ends we can follow up on.
-    for (const n of newEnds) score += 2.5 * rest.filter((t) => t[0] === n || t[1] === n).length;
+    for (const n of newEnds) score += taste.follow * rest.filter((t) => t[0] === n || t[1] === n).length;
     // Close off the next rival, keep partners alive.
     if (rivals.includes(next)) {
-      if (shuts(next)) score += 12;
-      else if (newEnds.some((n) => state.voids[next].includes(n))) score += 4;
+      if (shuts(next)) score += taste.shutNext;
+      else if (newEnds.some((n) => state.voids[next].includes(n))) score += taste.shutNext / 3;
     }
-    for (const r of rivals) if (r !== next && shuts(r)) score += 4;
-    for (const p of partners) if (shuts(p)) score -= 8;
+    for (const r of rivals) if (r !== next && shuts(r)) score += taste.shutRival;
+    for (const p of partners) if (shuts(p)) score -= taste.shutPartner;
     // Winning tile — always take it.
     if (rest.length === 0) score += 1000;
-    score += rng() * 1.5; // a little personality
+    score += rng() * taste.whim; // a little personality
     if (score > bestScore) {
       bestScore = score;
       best = m;
@@ -59,11 +61,11 @@ export function chooseMove(state: GameState, seat: Seat, rng: () => number = Mat
  *  - Doble golpe now and then to shed two heavy fichas at once.
  * Never spends a power when it's down to its last ficha or two anyway.
  */
-export function chooseArcadeMove(state: GameState, seat: Seat, rng: () => number = Math.random): Move {
+export function chooseArcadeMove(state: GameState, seat: Seat, rng: () => number = Math.random, taste: Taste = PLAIN): Move {
   const a = state.arcade;
   const ordinary = legalMoves(state, seat);
   const hand = state.hands[seat];
-  if (!a) return ordinary.length ? chooseMove(state, seat, rng) : forcedMove(state, seat)!;
+  if (!a) return ordinary.length ? chooseMove(state, seat, rng, taste) : forcedMove(state, seat)!;
 
   const mode = state.rules.mode;
   const rivals = seatsOf(mode).filter((p) => sideOf(mode, p) !== sideOf(mode, seat));
@@ -82,7 +84,7 @@ export function chooseArcadeMove(state: GameState, seat: Seat, rng: () => number
     return forcedMove(state, seat)!;
   }
 
-  const play = chooseMove(state, seat, rng) as Extract<Move, { type: 'play' }>;
+  const play = chooseMove(state, seat, rng, taste) as Extract<Move, { type: 'play' }>;
   if (hand.length <= 2) return play;
 
   // Candado: leave the next rival only the end they've shown they can't follow.

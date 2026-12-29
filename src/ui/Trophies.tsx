@@ -93,8 +93,10 @@ export function TournamentHistoryList({ rows, self, onOpen }: {
  * The moment it's won: a full-screen trophy for the champion (shown once per tournament),
  * with the prize, the bonus XP and the trophy that now counts on their profile.
  */
-export function ChampionCelebration({ tournament, names, prize, pair, onClose }: {
+export function ChampionCelebration({ tournament, names, prize, pair, onClose, trophy = true }: {
   tournament: string; names: string; prize: number; pair: boolean; onClose: () => void;
+  /** False in a small tournament a player made: no trophy or bonus XP to show (givesTrophy). */
+  trophy?: boolean;
 }) {
   const { t } = useI18n();
   const button = useRef<HTMLButtonElement>(null);
@@ -108,12 +110,14 @@ export function ChampionCelebration({ tournament, names, prize, pair, onClose }:
         <h2>{pair ? t.tour.celebratePair : t.tour.celebrate}</h2>
         <p className="champion-of">{t.tour.championOf.replace('{name}', tournament)}</p>
         <b className="champion-names">{names}</b>
-        <div className="champion-rewards">
-          {prize > 0 && <span>🪙 {prize.toLocaleString()}</span>}
-          <span>+{TOURNAMENT.championXp} XP</span>
-          <span>🏆 +1</span>
-        </div>
-        <small className="fine">{t.tour.addedToProfile}</small>
+        {(prize > 0 || trophy) && (
+          <div className="champion-rewards">
+            {prize > 0 && <span>🪙 {prize.toLocaleString()}</span>}
+            {trophy && <span>+{TOURNAMENT.championXp} XP</span>}
+            {trophy && <span>🏆 +1</span>}
+          </div>
+        )}
+        <small className={trophy ? 'fine' : 'fine champion-plain'}>{trophy ? t.tour.addedToProfile : t.house.noTrophy}</small>
         <button ref={button} className="btn primary wide" onClick={onClose}>{t.tour.seeBracket}</button>
       </div>
     </div>
@@ -121,7 +125,11 @@ export function ChampionCelebration({ tournament, names, prize, pair, onClose }:
 }
 
 /** At the end of a tournament's final: the cup for the winners, silver for the others. */
-export function FinalTrophy({ won, tournament, pair = false, watching }: { won: boolean; tournament: string; pair?: boolean; watching?: boolean }) {
+export function FinalTrophy({ won, tournament, pair = false, watching, trophy = true }: {
+  won: boolean; tournament: string; pair?: boolean; watching?: boolean;
+  /** False in a small tournament a player made: played for fun, no trophy or bonus XP (givesTrophy). */
+  trophy?: boolean;
+}) {
   const { t } = useI18n();
   const title = watching ? t.tour.finalOver
     : won ? (pair ? t.tour.finalWonPair : t.tour.finalWon)
@@ -130,7 +138,8 @@ export function FinalTrophy({ won, tournament, pair = false, watching }: { won: 
     <div className={`final-trophy ${won ? 'won' : 'second'}`}>
       <TrophyCup size={won ? 84 : 56} metal={won ? 'gold' : 'silver'} className={won ? 'champion-cup' : ''} />
       <b>{title.replace('{name}', tournament)}</b>
-      {!watching && <small>{won ? `+${TOURNAMENT.championXp} XP · 🏆 +1` : `+${TOURNAMENT.runnerUpXp} XP`}</small>}
+      {!watching && trophy && <small>{won ? `+${TOURNAMENT.championXp} XP · 🏆 +1` : `+${TOURNAMENT.runnerUpXp} XP`}</small>}
+      {!watching && !trophy && <small>{t.house.noTrophy}</small>}
     </div>
   );
 }

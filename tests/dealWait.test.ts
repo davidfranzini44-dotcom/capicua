@@ -2,10 +2,11 @@ import { describe, expect, it } from 'vitest';
 import { applyMove, arcadeRules, canPlay, forcedMove, newGame, nextHand, playerCount, type GameState, type Rules, type Seat } from '../supabase/functions/_shared/domino.ts';
 import { chooseArcadeMove, chooseMove } from '../supabase/functions/_shared/bot.ts';
 import { autoAction, autoDelay, freshDeal, publicRules, publicState, TIMING, TURN_SECONDS, type SeatInfo } from '../supabase/functions/_shared/table.ts';
+import { THINK } from '../supabase/functions/_shared/house.ts';
 import { dealPlan, handUntouched } from '../src/lib/dealFx';
 
-// A bot that opens a freshly dealt hand waits TIMING.dealMs instead of TIMING.botMs, so the table can show
-// the fichas being shuffled and dealt. Nothing else about the clocks changes.
+// A bot that opens a freshly dealt hand waits at least TIMING.dealMs, so the table can show the fichas
+// being shuffled and dealt. After that each bot takes its own thinking time (tests/house.test.ts).
 
 const rng = (seed: number) => () => {
   seed = (seed * 1664525 + 1013904223) % 4294967296;
@@ -42,10 +43,13 @@ describe('the deal wait', () => {
         const g = newGame(rng(11), rules());
         expect(freshDeal(g)).toBe(true);
         const seats = table(g, [g.turn]);
-        expect(autoDelay(g, seats, turnMs)).toBe(TIMING.dealMs);
+        const wait = autoDelay(g, seats, turnMs)!;
+        expect(wait).toBeGreaterThanOrEqual(TIMING.dealMs);
+        expect(wait).toBeLessThan(turnMs);
         expect(autoAction(g, seats, turnMs, 0, TIMING.botMs)).toBeNull();
         expect(autoAction(g, seats, turnMs, 0, TIMING.dealMs - 1)).toBeNull();
-        expect(autoAction(g, seats, turnMs, 0, TIMING.dealMs)).toMatchObject({ kind: 'move', strike: false });
+        expect(autoAction(g, seats, turnMs, 0, wait - 1)).toBeNull();
+        expect(autoAction(g, seats, turnMs, 0, wait)).toMatchObject({ kind: 'move', strike: false });
       });
 
       it('a person who opens is not delayed, present or away', () => {
@@ -69,11 +73,11 @@ describe('the deal wait', () => {
         const next = nextHand(g, rng(14));
         expect(next.handNo).toBe(g.handNo + 1);
         expect(freshDeal(next)).toBe(true);
-        expect(autoDelay(next, table(next, [next.turn]), turnMs)).toBe(TIMING.dealMs);
+        expect(autoDelay(next, table(next, [next.turn]), turnMs)).toBeGreaterThanOrEqual(TIMING.dealMs);
         expect(autoDelay(next, table(next, seatsOf(next).filter((s) => s !== next.turn)), turnMs)).toBe(turnMs);
       });
 
-      it('once a ficha is on the table every bot is back to the bot delay', () => {
+      it('once a ficha is on the table every bot takes only its own thinking time', () => {
         let g = newGame(rng(15), rules());
         const everyBot = table(g, seatsOf(g));
         for (let i = 0; i < 6 && !g.handResult; i++) {
@@ -81,10 +85,11 @@ describe('the deal wait', () => {
           if (g.handResult) break;
           expect(freshDeal(g)).toBe(false);
           const forced = forcedMove(g, g.turn);
-          const delay = autoDelay(g, everyBot, turnMs);
-          if (!forced) expect(delay).toBe(TIMING.botMs);
-          else expect([TIMING.drawMs, TIMING.autoPassMs, TIMING.botMs]).toContain(delay); // a forced draw or pass keeps its own pace
-          expect(delay).not.toBe(TIMING.dealMs);
+          const delay = autoDelay(g, everyBot, turnMs)!;
+          if (forced && [TIMING.drawMs, TIMING.autoPassMs].includes(delay)) continue; // a forced draw or pass keeps its own pace
+          expect(delay).toBeGreaterThanOrEqual(THINK.minMs);
+          expect(delay).toBeLessThanOrEqual(THINK.maxMs);
+          expect(delay).toBe(autoDelay(g, everyBot, turnMs)); // asked again, the same answer
         }
       });
     });
@@ -100,17 +105,17 @@ describe('the deal wait', () => {
   it('Arcade keeps the delay saved with the game: the bot opener moves when it runs out', () => {
     const g = newGame(rng(16), arcadeRules());
     const seats = table(g, [g.turn]);
-    const stored = autoDelay(g, seats, TURN_SECONDS.arcade * 1000);
-    expect(stored).toBe(TIMING.dealMs);
-    expect(autoAction(g, seats, TURN_SECONDS.arcade * 1000, 0, TIMING.dealMs - 1, stored)).toBeNull();
-    expect(autoAction(g, seats, TURN_SECONDS.arcade * 1000, 0, TIMING.dealMs, stored)).toMatchObject({ kind: 'move', strike: false });
+    const stored = autoDelay(g, seats, TURN_SECONDS.arcade * 1000)!;
+    expect(stored).toBeGreaterThanOrEqual(TIMING.dealMs);
+    expect(autoAction(g, seats, TURN_SECONDS.arcade * 1000, 0, stored - 1, stored)).toBeNull();
+    expect(autoAction(g, seats, TURN_SECONDS.arcade * 1000, 0, stored, stored)).toMatchObject({ kind: 'move', strike: false });
   });
 
   it('a hand thrown in for doubles and dealt again is still a fresh deal', () => {
     const g = newGame(rng(17), publicRules('2v2'));
     const redealt: GameState = { ...g, events: [{ kind: 'redeal', seat: 1, doubles: 5 }] };
     expect(freshDeal(redealt)).toBe(true);
-    expect(autoDelay(redealt, table(redealt, [redealt.turn]), TURN)).toBe(TIMING.dealMs);
+    expect(autoDelay(redealt, table(redealt, [redealt.turn]), TURN)).toBeGreaterThanOrEqual(TIMING.dealMs);
   });
 
   it('anything a player does ends the fresh deal', () => {

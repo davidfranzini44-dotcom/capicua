@@ -11,6 +11,7 @@ import type postgres from 'npm:postgres@3.4.5';
 import { AccessToken } from 'npm:livekit-server-sdk@2';
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import { chooseMove } from '../_shared/bot.ts';
+import { styleOf, TASTES, type HousePlayer } from '../_shared/house.ts';
 import {
   applyMove, forcedMove, isArcade, isPollona, newGame, nextHand, seatsOf, sideOf, standings,
   type GameState, type Mode, type Move, type Rules, type Ruleset, type Seat,
@@ -18,13 +19,13 @@ import {
 import {
   arcadeAllowed, autoAction, autoDelay, CHEST_SLOTS, chestReward, CHESTS, CHIPS, customMinHumans, customRules, effectiveStake, hasHumanOpponents, rollChest, rushCost, gameXp, LEAVER_XP, levelFromXp, LOBBY, matchRules, MAX_STRIKES,
   botFillWaitMs, earnsRewards, minHumans, MODES, needsReadyCheck, payouts, publicState, rivalBonus, roomCode, rulesetOf, RULESETS, salaFor, seatsNeeded, SIDE_BET_KINDS,
-  sideBetLimit, sideBetMultiplier, sideBetWon, TURN_SECONDS, validateCustom, voiceRoomFor,
+  sideBetLimit, sideBetMultiplier, sideBetWon, TURN_SECONDS, validateCustom, voiceRoomFor, xpForLevel,
   type ChestKind, type CustomSettings, type SeatInfo, type SideBetKind,
 } from '../_shared/table.ts';
 import { NIGHT, NIGHT_CODE, nightState, nightTable, validateNight } from '../_shared/night.ts';
 import {
   afterFeeders, bracketSize, checkInOpen, drawFirstRound, minEntries, noShowOutcome, pairPartners, placementFor, playersPerEntry, prizes, roundCount, TOURNAMENT,
-  nextWeek, tournamentRules, validateTournament, validateTournamentEdit, type PartnerMatching, type Seeding, type TournamentEdit, type TournamentMode,
+  filledBracket, fillsWithHouse, givesTrophy, HOUSE_FILL, prizeTakers, nextWeek, tournamentRules, validateTournament, validateTournamentEdit, type PartnerMatching, type Seeding, type TournamentEdit, type TournamentMode,
 } from '../_shared/tournament.ts';
 import { canUse, chipPrice, lookById } from '../_shared/cosmetics.ts';
 import { pickWeighted, sponsorMatches, validateSponsor } from '../_shared/sponsors.ts';
@@ -78,6 +79,7 @@ async function start() {
 }
 type Tx = postgres.TransactionSql;
 
+/** The six bots the game always had: they sit down when no cast of house players is loaded (or it runs short). */
 const BOT_NAMES = ['Chelo', 'Yuly', 'Papo', 'Nando', 'Kirsy', 'Toño'];
 /** How many of the longest-waiting players are looked at when picking a table. */
 const MATCH_POOL = 40;
@@ -122,10 +124,17 @@ interface TournamentDb {
   weekly: boolean;
   next_id: string | null;
 }
-interface EntryDb { id: string; player1: string; player2: string | null }
+/**
+ * A bracket entry. Sign-ups are always people (player1, and player2 in a pair). From the start
+ * on (migration 20261230000000) an entry may also be a house player or a house pair (bot1, bot2,
+ * no player1), or a person whose partner is a house player (player1 + bot2).
+ */
+interface EntryDb { id: string; player1: string | null; player2: string | null; bot1: HousePlayer | null; bot2: HousePlayer | null }
 interface MatchDb {
   id: string; tournament_id: string; round: number; slot: number; entry_a: string | null; entry_b: string | null;
   room_id: string | null; status: 'waiting' | 'ready' | 'playing' | 'done';
+  /** Two house entries: no table, the clock settles it at this time. */
+  auto_at?: Date | null;
 }
 type MatchResult = 'played' | 'bye' | 'forfeit' | 'no_show';
 interface SeatRow {
@@ -133,6 +142,8 @@ interface SeatRow {
   ready: boolean; away: boolean; left_game: boolean; strikes: number;
   /** Walked out of a game in progress to join another table: the server plays the seat, for good. */
   forfeited?: boolean;
+  /** A house player's picture. */
+  avatar?: string | null;
 }
 interface PairStats {
   u1: string; u2: string; name1: string; name2: string; games: number; public_games: number; partners: number;
@@ -418,6 +429,29 @@ async function knownPairs(tx: Tx, ids: string[]): Promise<Set<string>> {
   return new Set(rows.map((r) => pairKey(r.a, r.b)));
 }
 
+/**
+ * `n` house players for the empty chairs: from the cast in the database, those nearest the
+ * table's level first, and never one who shares a name with someone real (at this table or
+ * anywhere in the game). With no cast loaded, or not enough of it: the six bots the game always had.
+ */
+async function pickHouse(tx: Tx, n: number, taken: string[], level: number): Promise<HousePlayer[]> {
+  if (n <= 0) return [];
+  const skip = ['', ...taken];
+  const cast = await tx<HousePlayer[]>`
+    select h.name, h.avatar, h.level from house_players h
+    where h.active and h.name not in ${tx(skip)}
+      and not exists (select 1 from profiles p where p.name_key = h.name_key and not p.needs_name)
+    order by abs(h.level - ${level}) + random() * 6 limit ${n}`;
+  const out = cast.map((h) => ({ name: h.name, avatar: h.avatar ?? null, level: Number(h.level) }));
+  const spare = BOT_NAMES.filter((b) => !taken.includes(b));
+  while (out.length < n && spare.length) out.push({ name: spare.shift()!, avatar: null, level: Math.max(1, level) });
+  return out;
+}
+
+const seatHouse = (tx: Tx, roomId: string, seat: number, h: HousePlayer) => tx`
+  insert into room_seats (room_id, seat, is_bot, name, level, avatar, ready)
+  values (${roomId}, ${seat}, true, ${h.name}, ${h.level}, ${h.avatar}, true)`;
+
 /** Try to seat a full table (or a bot-filled one after a long wait) from the queue. Arcade and Traditional never mix. */
 async function tryMatch(tx: Tx, stake: number, mode: Mode, ruleset: Ruleset): Promise<string | null> {
   const need = seatsNeeded(mode);
@@ -445,12 +479,12 @@ async function tryMatch(tx: Tx, stake: number, mode: Mode, ruleset: Ruleset): Pr
     phaseMs: ready ? LOBBY.readyMs : humans.length === 1 ? LOBBY.allReadyMs : LOBBY.countdownMs,
   });
   // Humans take seats 0,1,2… so the first two always sit on different sides.
-  const botLevel = Math.round(levels.reduce((a, b) => a + b, 0) / levels.length);
-  const names = BOT_NAMES.filter((n) => !humans.some((h) => h.display_name === n));
+  const tableLevel = Math.round(levels.reduce((a, b) => a + b, 0) / levels.length);
+  const house = await pickHouse(tx, need - humans.length, humans.map((h) => h.display_name as string), tableLevel);
   for (const seat of seatsOf(mode)) {
     const h = humans[seat];
     if (h) await tx`insert into room_seats (room_id, seat, user_id, name, level) values (${room.id}, ${seat}, ${h.user_id}, ${h.display_name}, ${h.level})`;
-    else await tx`insert into room_seats (room_id, seat, is_bot, name, level, ready) values (${room.id}, ${seat}, true, ${names.shift()!}, ${botLevel}, true)`;
+    else await seatHouse(tx, room.id, seat, house.shift()!);
   }
   await tx`delete from queue where user_id in ${tx(humans.map((h) => h.user_id))}`;
   return room.id;
@@ -491,14 +525,14 @@ async function startGame(tx: Tx, room: RoomDb, seats: SeatRow[]) {
   const needed = humansNeeded(room);
   if (humansOf(seats).length < needed) throw new HttpError(409, `need_players:${needed}`);
   if (!enoughHumans(room, seats)) throw new HttpError(409, 'need_opponents');
-  const names = BOT_NAMES.filter((n) => !seats.some((s) => s.name === n));
   const humanLevels = humansOf(seats).map((s) => s.level);
-  const botLevel = humanLevels.length ? Math.round(humanLevels.reduce((a, b) => a + b, 0) / humanLevels.length) : 1;
-  for (const s of seatsOf(room.mode)) {
-    if (seats.some((x) => x.seat === s)) continue;
-    const name = names.shift()!;
-    await tx`insert into room_seats (room_id, seat, is_bot, name, level, ready) values (${room.id}, ${s}, true, ${name}, ${botLevel}, true)`;
-    seats.push({ seat: s, user_id: null, is_bot: true, name, level: botLevel, ready: true, away: false, left_game: false, strikes: 0 });
+  const tableLevel = humanLevels.length ? Math.round(humanLevels.reduce((a, b) => a + b, 0) / humanLevels.length) : 1;
+  const empty = seatsOf(room.mode).filter((s) => !seats.some((x) => x.seat === s));
+  const house = await pickHouse(tx, empty.length, seats.map((s) => s.name), tableLevel);
+  for (const s of empty) {
+    const h = house.shift()!;
+    await seatHouse(tx, room.id, s, h);
+    seats.push({ seat: s, user_id: null, is_bot: true, name: h.name, level: h.level, avatar: h.avatar, ready: true, away: false, left_game: false, strikes: 0 });
   }
   seats.sort((a, b) => a.seat - b.seat);
   const infos = seats.map(toSeatInfo);
@@ -604,10 +638,9 @@ async function settle(tx: Tx, room: RoomDb, game: GameDb, end: GameState, seats:
 
   const order = standings(end.scores);
   if (!earnsRewards(room.kind, humansOf(seats).length)) {
-    // One person against the bots at a public table: a game to pass the time, nothing to earn or lose.
-    await tx`update games set settled = true where id = ${game.id}`;
-    await tx`update rooms set phase = 'finished', updated_at = now() where id = ${room.id}`;
-    return;
+    // One person against the house, at a public table or in a tournament match: nothing to earn
+    // or lose (the match still counts for the bracket).
+    return await closeGame(tx, room, game, end);
   }
   if (isArcade(end.rules)) {
     // Arcade results are kept apart: no XP, Traditional stats, missions or chests until Arcade has its own rewards.
@@ -615,9 +648,7 @@ async function settle(tx: Tx, room: RoomDb, game: GameDb, end: GameState, seats:
       const won = end.winner === sideOf(mode, s.seat);
       await tx`update profiles set arcade_games = arcade_games + 1, arcade_wins = arcade_wins + ${won ? 1 : 0} where id = ${s.user_id}`;
     }
-    await tx`update games set settled = true where id = ${game.id}`;
-    await tx`update rooms set phase = 'finished', updated_at = now() where id = ${room.id}`;
-    return;
+    return await closeGame(tx, room, game, end);
   }
   // A Rival Bonus only exists when the winners really beat a complete human
   // table. Private/custom tables and forfeited matches cannot be used to farm it.
@@ -647,6 +678,11 @@ async function settle(tx: Tx, room: RoomDb, game: GameDb, end: GameState, seats:
       await grantChest(tx, s.user_id!, game.id);
     }
   }
+  await closeGame(tx, room, game, end);
+}
+
+/** The game is settled: its table is finished, and a tournament's bracket moves on. */
+async function closeGame(tx: Tx, room: RoomDb, game: GameDb, end: GameState) {
   await tx`update games set settled = true where id = ${game.id}`;
   await tx`update rooms set phase = 'finished', updated_at = now() where id = ${room.id}`;
   if (room.kind === 'tournament') {
@@ -707,8 +743,16 @@ async function lockTournament(tx: Tx, id: string) {
 }
 
 const entriesOf = (tx: Tx, tournamentId: string) =>
-  tx<EntryDb[]>`select id, player1, player2 from tournament_entries where tournament_id = ${tournamentId} order by created_at`;
-const playersOf = (e: EntryDb) => (e.player2 ? [e.player1, e.player2] : [e.player1]);
+  tx<EntryDb[]>`select id, player1, player2, bot1, bot2 from tournament_entries where tournament_id = ${tournamentId} order by created_at`;
+/** The people of an entry (none: a house entry). */
+const playersOf = (e: Pick<EntryDb, 'player1' | 'player2'>) => [e.player1, e.player2].filter((p): p is string => !!p);
+/** Who sits in an entry's chairs, in order: a person or a house player. */
+type Occupant = { uid: string } | { house: HousePlayer };
+const occupantsOf = (e: EntryDb): Occupant[] => [
+  ...(e.player1 ? [{ uid: e.player1 }] : e.bot1 ? [{ house: e.bot1 }] : []),
+  ...(e.player2 ? [{ uid: e.player2 }] : e.bot2 ? [{ house: e.bot2 }] : []),
+];
+const isHouseEntry = (e: EntryDb) => !e.player1 && !e.player2;
 
 async function payBuyIn(tx: Tx, t: TournamentDb, uid: string) {
   if (t.buy_in === 0) return;
@@ -775,10 +819,13 @@ async function startTournament(tx: Tx, t: TournamentDb, by: 'host' | 'clock' | '
     }
   }
   let entries = await entriesOf(tx, t.id);
+  // A free tournament anyone can join runs with two real people: house players take the other spots.
+  const fill = fillsWithHouse({ buyIn: t.buy_in, realPrize: t.real_prize ?? null, official: !!t.official, visibility: t.visibility ?? 'private' })
+    && entries.flatMap(playersOf).length >= HOUSE_FILL.minPeople;
   if (t.mode === '2v2') {
     const solo = entries.filter((e) => !e.player2);
     const xp = solo.length ? await tx<{ id: string; xp: number }[]>`
-      select id, coalesce(xp, 0)::int as xp from profiles where id in ${tx(solo.map((e) => e.player1))}` : [];
+      select id, coalesce(xp, 0)::int as xp from profiles where id in ${tx(solo.map((e) => e.player1!))}` : [];
     const protectedEntry = solo.find((e) => e.player1 === t.host)?.id;
     const matched = pairPartners(solo.map((e) => ({
       id: e.id,
@@ -793,13 +840,30 @@ async function startTournament(tx: Tx, t: TournamentDb, by: 'host' | 'clock' | '
     }
     if (matched.leftover) {
       const left = byEntry.get(matched.leftover.id)!;
-      await removeFromTournament(tx, t, left, left.player1);
-      dropped.push(left.player1);
+      // Nobody left to pair with: a house player is their partner, instead of sending them home.
+      const [partner] = fill ? await houseFor(tx, t, 1) : [];
+      if (partner) {
+        await tx`update tournament_entries set bot2 = ${tx.json(partner as never)} where id = ${left.id}`;
+      } else {
+        await removeFromTournament(tx, t, left, left.player1!);
+        dropped.push(left.player1!);
+      }
+    }
+    entries = await entriesOf(tx, t.id);
+  }
+  if (fill) {
+    const perEntry = playersPerEntry(t.mode);
+    const missing = filledBracket(entries.length) - entries.length;
+    const house = await houseFor(tx, t, missing * perEntry);
+    for (let i = 0; i + perEntry <= house.length; i += perEntry) {
+      await tx`
+        insert into tournament_entries (tournament_id, bot1, bot2)
+        values (${t.id}, ${tx.json(house[i] as never)}, ${perEntry === 2 ? tx.json(house[i + 1] as never) : null})`;
     }
     entries = await entriesOf(tx, t.id);
   }
   const people = entries.reduce((n, e) => n + playersOf(e).length, 0);
-  if (entries.length < minEntries(t.mode) || people < TOURNAMENT.minPlayers) {
+  if (fill ? people < HOUSE_FILL.minPeople : entries.length < minEntries(t.mode) || people < TOURNAMENT.minPlayers) {
     if (by !== 'clock') throw new HttpError(409, 'tournament_need_people'); // rolls back any pairing above
     // Not enough people showed up: call it off, everyone gets their buy-in back.
     for (const e of entries) for (const p of playersOf(e)) await refundBuyIn(tx, t, p);
@@ -816,13 +880,15 @@ async function startTournament(tx: Tx, t: TournamentDb, by: 'host' | 'clock' | '
   // tournament) and everyone else drawn or seeded by XP (a pair counts both players' XP).
   const strength = await tx<{ id: string; xp: number }[]>`
     select e.id, coalesce(p1.xp, 0) + coalesce(p2.xp, 0) as xp
-    from tournament_entries e join profiles p1 on p1.id = e.player1 left join profiles p2 on p2.id = e.player2
+    from tournament_entries e left join profiles p1 on p1.id = e.player1 left join profiles p2 on p2.id = e.player2
     where e.tournament_id = ${t.id}`;
   const fixed = await tx<{ entry_a: string; entry_b: string; set_by: string }[]>`
     select entry_a, entry_b, set_by from tournament_pairs where tournament_id = ${t.id}
     order by (set_by = 'admin') desc, created_at`;
+  // A house player counts for the XP of its level.
+  const houseXp = (e: EntryDb) => [e.bot1, e.bot2].reduce((n, b) => n + (b ? xpForLevel(b.level) : 0), 0);
   const pairs = drawFirstRound(
-    entries.map((e) => ({ id: e.id, xp: Number(strength.find((x) => x.id === e.id)?.xp ?? 0) })),
+    entries.map((e) => ({ id: e.id, xp: Number(strength.find((x) => x.id === e.id)?.xp ?? 0) + houseXp(e) })),
     t.seeding ?? 'random',
     fixed.filter((f) => f.set_by === 'admin' || t.seeding === 'pick').map((f) => [f.entry_a, f.entry_b] as [string, string]),
   ).map(([a, b]) => [a.id, b?.id ?? null] as [string, string | null]);
@@ -839,22 +905,82 @@ async function startTournament(tx: Tx, t: TournamentDb, by: 'host' | 'clock' | '
   }
 }
 
-/** Both sides of a match are known: open its table. Entry A sits on side 0 (seats 0 and 2), B on side 1. */
+/**
+ * `n` house players for this tournament: nobody already in it, real or not, and near the level
+ * of the people who signed up.
+ */
+async function houseFor(tx: Tx, t: TournamentDb, n: number): Promise<HousePlayer[]> {
+  if (n <= 0) return [];
+  const entries = await entriesOf(tx, t.id);
+  const ids = entries.flatMap(playersOf);
+  const people = ids.length ? await tx<{ display_name: string; xp: number }[]>`select display_name, xp from profiles where id in ${tx(ids)}` : [];
+  const levels = people.map((p) => levelFromXp(p.xp));
+  const level = levels.length ? Math.round(levels.reduce((a, b) => a + b, 0) / levels.length) : 1;
+  const taken = [...people.map((p) => p.display_name), ...entries.flatMap((e) => [e.bot1?.name, e.bot2?.name]).filter((x): x is string => !!x)];
+  return await pickHouse(tx, n, taken, level);
+}
+
+/** How long from now the clock settles a match between two house entries: a game's length while people are still playing, soon once nobody is. */
+async function houseMatchMs(tx: Tx, tournamentId: string): Promise<number> {
+  const [{ n }] = await tx`
+    select count(*)::int as n from tournament_entries
+    where tournament_id = ${tournamentId} and player1 is not null and eliminated_round is null and placement is null`;
+  const [lo, hi] = n > 0 ? HOUSE_FILL.matchMs : HOUSE_FILL.hurryMs;
+  return Math.round(lo + Math.random() * (hi - lo));
+}
+
+/**
+ * Both sides of a match are known: open its table. Entry A sits on side 0 (seats 0 and 2), B on side 1.
+ * Two house entries have no table: the clock settles the match (settleHouseMatch).
+ */
 async function createMatchRoom(tx: Tx, t: TournamentDb, m: MatchDb) {
-  const [a, b] = await Promise.all([m.entry_a, m.entry_b].map(async (id) => (await tx<EntryDb[]>`select id, player1, player2 from tournament_entries where id = ${id}`)[0]));
-  const chairs: [number, string][] = t.mode === '1v1'
-    ? [[0, a.player1], [1, b.player1]]
-    : [[0, a.player1], [2, a.player2!], [1, b.player1], [3, b.player2!]];
+  const [a, b] = await Promise.all([m.entry_a, m.entry_b].map(async (id) =>
+    (await tx<EntryDb[]>`select id, player1, player2, bot1, bot2 from tournament_entries where id = ${id}`)[0]));
+  if (isHouseEntry(a) && isHouseEntry(b)) {
+    await tx`
+      update tournament_matches set status = 'playing', room_id = null, auto_at = ${later(await houseMatchMs(tx, t.id))}
+      where id = ${m.id}`;
+    return;
+  }
+  const [a1, a2] = occupantsOf(a);
+  const [b1, b2] = occupantsOf(b);
+  const chairs: [number, Occupant][] = t.mode === '1v1' ? [[0, a1], [1, b1]] : [[0, a1], [2, a2], [1, b1], [3, b2]];
   const room = await insertRoom(tx, {
     kind: 'tournament', mode: t.mode, rules: t.rules, stake: 0, turnSeconds: t.turn_seconds, visibility: 'private',
     host: null, phase: 'ready', phaseMs: TOURNAMENT.noShowMs, tournamentId: t.id,
   });
-  const people = await tx`select id, display_name, xp from profiles where id in ${tx(chairs.map(([, uid]) => uid))}`;
-  for (const [seat, uid] of chairs) {
-    const p = people.find((x) => x.id === uid)!;
-    await tx`insert into room_seats (room_id, seat, user_id, name, level) values (${room.id}, ${seat}, ${uid}, ${p.display_name}, ${levelFromXp(p.xp)})`;
+  const uids = chairs.flatMap(([, o]) => ('uid' in o ? [o.uid] : []));
+  const people = await tx`select id, display_name, xp from profiles where id in ${tx(uids)}`;
+  for (const [seat, o] of chairs) {
+    if ('house' in o) {
+      await seatHouse(tx, room.id, seat, o.house);
+      continue;
+    }
+    const p = people.find((x) => x.id === o.uid)!;
+    await tx`insert into room_seats (room_id, seat, user_id, name, level) values (${room.id}, ${seat}, ${o.uid}, ${p.display_name}, ${levelFromXp(p.xp)})`;
   }
-  await tx`update tournament_matches set room_id = ${room.id}, status = 'ready', ready_by = ${room.phase_ends_at} where id = ${m.id}`;
+  await tx`update tournament_matches set room_id = ${room.id}, status = 'ready', ready_by = ${room.phase_ends_at}, auto_at = null where id = ${m.id}`;
+}
+
+/**
+ * The clock's turn for a match between two house entries: the game is played out here, each
+ * one playing its own way, and the bracket moves on.
+ */
+async function settleHouseMatch(tx: Tx, tournamentId: string, matchId: string) {
+  // The tournament first, then the match: the same order every other bracket change takes its locks in.
+  const t = await lockTournament(tx, tournamentId);
+  const [m] = await tx<MatchDb[]>`select * from tournament_matches where id = ${matchId} and tournament_id = ${t.id} for update`;
+  if (!m || m.status !== 'playing' || m.room_id || !m.auto_at || !m.entry_a || !m.entry_b) return;
+  if (new Date(m.auto_at).getTime() > Date.now()) return;
+  const entries = await entriesOf(tx, m.tournament_id);
+  const [a, b] = [m.entry_a, m.entry_b].map((id) => entries.find((e) => e.id === id)!);
+  const names = t.mode === '1v1' ? [a.bot1, b.bot1] : [a.bot1, b.bot1, a.bot2, b.bot2];
+  let s = newGame(Math.random, t.rules);
+  for (let i = 0; i < 20_000 && s.winner === null; i++) {
+    const taste = TASTES[styleOf(names[s.turn]?.name ?? '')];
+    s = s.handResult ? nextHand(s) : applyMove(s, forcedMove(s, s.turn) ?? chooseMove(s, s.turn, Math.random, taste));
+  }
+  await resolveMatch(tx, m, s.winner === 1 ? b.id : a.id, 'played');
 }
 
 /**
@@ -872,6 +998,16 @@ async function resolveMatch(tx: Tx, m: MatchDb, winner: string | null, result: M
     await tx`update tournament_entries set eliminated_round = ${m.round}, placement = ${placementFor(m.round, t.rounds!)} where id = ${loser}`;
   }
   if (m.round === t.rounds) return await finishTournament(tx, t, winner, losers);
+  // Nobody waits on the house: the match whose winner plays this one's, and every house match
+  // once no real person is left in the bracket, is settled within the half minute.
+  const [{ alive }] = await tx`
+    select count(*)::int as alive from tournament_entries
+    where tournament_id = ${t.id} and player1 is not null and eliminated_round is null and placement is null`;
+  const hurry = later(Math.round(HOUSE_FILL.hurryMs[0] + Math.random() * (HOUSE_FILL.hurryMs[1] - HOUSE_FILL.hurryMs[0])));
+  await tx`
+    update tournament_matches set auto_at = least(auto_at, ${hurry})
+    where tournament_id = ${t.id} and status = 'playing' and auto_at is not null
+      and (${alive === 0} or (round = ${m.round} and slot = ${m.slot ^ 1}))`;
   if (winner) {
     await tx`
       update tournament_matches set ${tx(m.slot % 2 === 0 ? 'entry_a' : 'entry_b')} = ${winner}
@@ -916,14 +1052,22 @@ async function finishTournament(tx: Tx, t: TournamentDb, champion: string | null
     if (t.buy_in > 0) for (const p of entries.flatMap(playersOf)) await refundBuyIn(tx, t, p);
     return;
   }
-  for (const p of prizes(t.pot, players(champion), seconds)) {
+  // A house player never takes a prize: its place passes down to the best-placed real people.
+  const placed = await tx<{ id: string; player1: string | null; player2: string | null; placement: number | null }[]>`
+    select id, player1, player2, placement from tournament_entries where tournament_id = ${t.id}`;
+  const takers = prizeTakers(placed.map((e) => ({ id: e.id, players: playersOf(e), placement: e.placement })), champion, runnersUp);
+  for (const p of prizes(t.pot, takers.first, takers.second)) {
     await tx`update profiles set chips = chips + ${p.amount}, biggest_pot = greatest(biggest_pot, ${p.amount}) where id = ${p.userId}`;
     await tx`insert into chip_ledger (user_id, delta, reason, note) values (${p.userId}, ${p.amount}, 'tournament_prize', ${t.name})`;
   }
-  for (const uid of players(champion)) {
-    await tx`update profiles set tournaments_won = tournaments_won + 1, xp = xp + ${TOURNAMENT.championXp} where id = ${uid}`;
+  // The trophy and the XP are for the people who really finished first and second, and only in
+  // a tournament that gives them (givesTrophy).
+  if (givesTrophy(!!t.official, entries.flatMap(playersOf).length)) {
+    for (const uid of players(champion)) {
+      await tx`update profiles set tournaments_won = tournaments_won + 1, xp = xp + ${TOURNAMENT.championXp} where id = ${uid}`;
+    }
+    for (const uid of seconds) await tx`update profiles set xp = xp + ${TOURNAMENT.runnerUpXp} where id = ${uid}`;
   }
-  for (const uid of seconds) await tx`update profiles set xp = xp + ${TOURNAMENT.runnerUpXp} where id = ${uid}`;
   // A real prize: each winning player claims it (WhatsApp + an ID check) within 30 days.
   if (t.real_prize) {
     const claimBy = new Date(Date.now() + TOURNAMENT.claimDays * 86_400_000);
@@ -949,7 +1093,8 @@ async function finishTournament(tx: Tx, t: TournamentDb, champion: string | null
 async function resolveNoShows(tx: Tx, room: RoomDb, seats: SeatRow[]) {
   const [m] = await tx<MatchDb[]>`select * from tournament_matches where room_id = ${room.id}`;
   if (m && m.status !== 'done') {
-    const ready = (side: number) => seats.filter((s) => sideOf(room.mode, s.seat) === side && s.ready && !s.is_bot).length;
+    // A house player is always there.
+    const ready = (side: number) => seats.filter((s) => sideOf(room.mode, s.seat) === side && (s.ready || s.is_bot)).length;
     const outcome = noShowOutcome(ready(0), ready(1));
     if (outcome === 'play') {
       for (const s of seats) {
@@ -1834,9 +1979,9 @@ export const handlers = {
       ? await sql<TournamentDb[]>`select * from tournaments where id = ${id}`
       : await sql<TournamentDb[]>`select * from tournaments where code = ${String(code ?? '').toUpperCase()}`;
     if (!t) throw new HttpError(404, 'tournament_not_found');
-    const entries = await sql<(EntryDb & { name1: string; name2: string | null })[]>`
-      select e.id, e.player1, e.player2, p1.display_name as name1, p2.display_name as name2
-      from tournament_entries e join profiles p1 on p1.id = e.player1 left join profiles p2 on p2.id = e.player2
+    const entries = await sql<(EntryDb & { name1: string | null; name2: string | null })[]>`
+      select e.id, e.player1, e.player2, e.bot1, e.bot2, p1.display_name as name1, p2.display_name as name2
+      from tournament_entries e left join profiles p1 on p1.id = e.player1 left join profiles p2 on p2.id = e.player2
       where e.tournament_id = ${t.id} order by e.created_at`;
     const [host] = await sql`select display_name from profiles where id = ${t.host}`;
     return {
@@ -1848,7 +1993,10 @@ export const handlers = {
       prize: Number(t.prize ?? 0), description: t.description ?? null,
       realPrize: t.real_prize ?? null, realPrizeSecond: t.real_prize_second ?? null,
       member: t.host === uid || entries.some((e) => e.player1 === uid || e.player2 === uid),
-      entries: entries.map((e) => ({ id: e.id, names: [e.name1, e.name2].filter(Boolean), open: t.mode === '2v2' && !e.player2 })),
+      entries: entries.map((e) => ({
+        id: e.id, names: [e.name1 ?? e.bot1?.name, e.name2 ?? e.bot2?.name].filter(Boolean),
+        open: t.mode === '2v2' && !e.player2 && !e.bot2,
+      })),
     };
   },
 
@@ -2910,7 +3058,13 @@ export async function tickTournament(id: string) {
   for (const { id: roomId } of playing) {
     await sql.begin((tx) => playOutAbandoned(tx, roomId)).catch((e) => console.error('tournament play-out', e));
   }
-  const lost = await sql<MatchDb[]>`select * from tournament_matches where tournament_id = ${id} and status in ('ready', 'playing') and room_id is null`;
+  const house = await sql<{ id: string }[]>`
+    select id from tournament_matches where tournament_id = ${id} and status = 'playing' and room_id is null and auto_at <= now()`;
+  for (const m of house) {
+    await sql.begin((tx) => settleHouseMatch(tx, id, m.id)).catch((e) => console.error('tournament house match', e));
+  }
+  const lost = await sql<MatchDb[]>`
+    select * from tournament_matches where tournament_id = ${id} and status in ('ready', 'playing') and room_id is null and auto_at is null`;
   for (const m of lost) {
     await sql.begin(async (tx) => {
       const locked = await lockTournament(tx, id);

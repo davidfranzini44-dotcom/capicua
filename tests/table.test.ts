@@ -7,6 +7,7 @@ import {
   customRules, publicRules,
 } from '../supabase/functions/_shared/table.ts';
 import { tournamentRules } from '../supabase/functions/_shared/tournament.ts';
+import { THINK } from '../supabase/functions/_shared/house.ts';
 
 const human = (seat: Seat, id: string): SeatInfo => ({ seat, userId: id, name: id, isBot: false, away: false });
 const bot = (seat: Seat): SeatInfo => ({ seat, userId: null, name: 'bot', isBot: true, away: false });
@@ -21,18 +22,23 @@ describe('visibility & timing', () => {
     expect(p.boneyardCount).toBe(14);
   });
 
-  it('bots move after the bot delay; humans get a strike after the turn timer', () => {
+  it('bots move after their thinking time; humans get a strike after the turn timer', () => {
     const g = newGame();
     const seatsBot = ([0, 1, 2, 3] as Seat[]).map((s) => (s === g.turn ? bot(s) : human(s, `u${s}`)));
-    // This bot opens a freshly dealt hand, so it waits for the deal to be shown (TIMING.dealMs, see dealWait.test.ts)…
-    expect(autoAction(g, seatsBot, TURN, 0, TIMING.dealMs - 1)).toBeNull();
-    expect(autoAction(g, seatsBot, TURN, 0, TIMING.dealMs)).toMatchObject({ kind: 'move', strike: false, move: { tile: [6, 6] } });
-    // …and a bot answering a ficha already on the table moves after the bot delay, as always.
+    // This bot opens a freshly dealt hand, so it waits at least for the deal to be shown (see dealWait.test.ts)…
+    const opening = autoDelay(g, seatsBot, TURN)!;
+    expect(opening).toBeGreaterThanOrEqual(TIMING.dealMs);
+    expect(autoAction(g, seatsBot, TURN, 0, opening - 1)).toBeNull();
+    expect(autoAction(g, seatsBot, TURN, 0, opening)).toMatchObject({ kind: 'move', strike: false, move: { tile: [6, 6] } });
+    // …and a bot answering a ficha already on the table takes its own thinking time (see house.test.ts).
     const later = applyMove(g, chooseMove(g, g.turn));
     const allBots = ([0, 1, 2, 3] as Seat[]).map(bot);
     if (canPlay(later, later.turn)) {
-      expect(autoAction(later, allBots, TURN, 0, TIMING.botMs - 1)).toBeNull();
-      expect(autoAction(later, allBots, TURN, 0, TIMING.botMs)).toMatchObject({ kind: 'move', strike: false });
+      const think = autoDelay(later, allBots, TURN)!;
+      expect(think).toBeGreaterThanOrEqual(THINK.minMs);
+      expect(think).toBeLessThanOrEqual(THINK.maxMs);
+      expect(autoAction(later, allBots, TURN, 0, think - 1)).toBeNull();
+      expect(autoAction(later, allBots, TURN, 0, think)).toMatchObject({ kind: 'move', strike: false });
     }
 
     const humans = ([0, 1, 2, 3] as Seat[]).map((s) => human(s, `u${s}`));

@@ -99,8 +99,8 @@ function WatchTable({ roomId, friendId, friendName, uid, onExit }: {
   const names = [0, 1, 2, 3].map((s) => r.seats.find((x) => x.seat === s)?.name ?? '');
   const levels = [0, 1, 2, 3].map((s) => r.seats.find((x) => x.seat === s)?.level ?? null);
   const avatars = [0, 1, 2, 3].map((s) => {
-    const id = r.seats.find((x) => x.seat === s)?.user_id;
-    return (id && stats[id]?.avatar_url) || null;
+    const seat = r.seats.find((x) => x.seat === s);
+    return (seat?.user_id && stats[seat.user_id]?.avatar_url) || (seat?.is_bot && seat.avatar) || null;
   });
   const away = new Set(r.seats.filter((s) => s.away).map((s) => s.seat));
   const speaking = new Set(r.seats.filter((s) => s.user_id && voice.speaking.has(s.user_id)).map((s) => s.seat as Seat));

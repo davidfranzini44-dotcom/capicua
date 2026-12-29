@@ -4,13 +4,14 @@
 // updates over Realtime.
 import { useEffect, useState, type CSSProperties } from 'react';
 import {
-  bracketSize, checkInOpen, drawFirstRound, stage, TOURNAMENT, TOURNAMENT_SIZES, playersPerEntry,
+  bracketSize, checkInOpen, drawFirstRound, fillsWithHouse, givesTrophy, HOUSE_FILL, prizes, prizeTakers, stage, TOURNAMENT, TOURNAMENT_SIZES, playersPerEntry,
   type PartnerMatching, type Seeding, type TournamentEdit, type TournamentSettings, type Visibility,
 } from '../../supabase/functions/_shared/tournament.ts';
+import type { HousePlayer } from '../../supabase/functions/_shared/house.ts';
 import { useI18n, type Strings } from '../i18n';
 import { api, type Profile } from '../lib/supabase';
 import {
-  useMyTournaments, usePublicTournaments, useTournament,
+  isHouseId, peopleOf, useMyTournaments, usePublicTournaments, useTournament,
   type EntryRow, type MatchRow, type PairRow, type PublicTournament, type TournamentPeek, type TournamentRow,
 } from '../lib/useTournament';
 import { supabase } from '../lib/supabase';
@@ -19,6 +20,7 @@ import { ChipBalance, useErrorText } from './common';
 import { InviteFriendsSheet } from './Friends';
 import { markTrophySeen, trophySeen } from '../lib/tournamentPlace';
 import { ChampionCelebration, TrophyCup } from './Trophies';
+import { HouseCard } from './ProfileCard';
 import { PrizeBanner, PrizeClaimSheet, PrizeRules, RealPrizeCard } from './Prizes';
 import { useMyPrizeClaims } from '../lib/prizes';
 
@@ -210,7 +212,7 @@ export function TournamentForm({ profile, guest, official = false, onBack, onCre
           </>
         )}
         <p className="fine left">{t.tour.checkInRule}</p>
-        <p className="fine left">{t.tour.minPeople}</p>
+        <p className="fine left">{fillsWithHouse({ buyIn: s.buyIn, realPrize: s.realPrize || null, official, visibility: s.visibility ?? 'private' }) ? t.tour.minPeopleHouse : t.tour.minPeople}</p>
         {(s.buyIn > 0 || (s.prize ?? 0) > 0) && <p className="fine left">🪙 {t.tour.potRule}</p>}
       </section>
       {error && <p className="error">{error}</p>}
@@ -330,7 +332,7 @@ export function TournamentScreen({ id, code, uid, profile, guest = false, onBack
       {prize}
       <TournamentView
         tour={data.t} entries={data.entries} matches={data.matches} checkins={data.checkins} names={data.names} uid={uid} busy={busy}
-        admin={admin} pairs={data.pairs} xp={data.xp}
+        admin={admin} pairs={data.pairs} xp={data.xp} house={data.house}
         onEdit={(changes) => run(() => api('tournament_edit', { id: tid, changes }))}
         onPair={(a, b) => run(() => api('tournament_pair', { id: tid, a, b }))}
         onUnpair={(entryId) => run(() => api('tournament_unpair', { id: tid, entryId }))}
@@ -370,6 +372,8 @@ export interface TournamentViewProps {
   pairs?: PairRow[];
   /** Everyone's XP, for matching by experience. */
   xp?: Record<string, number>;
+  /** The house players in the bracket, by their stand-in id (useTournament). */
+  house?: Record<string, HousePlayer>;
   onEdit?: (changes: TournamentEdit) => void;
   onPair?: (a: string, b: string) => void;
   onUnpair?: (entryId: string) => void;
@@ -396,6 +400,19 @@ export function TournamentView(p: TournamentViewProps) {
     const e = entryId ? byId.get(entryId) : null;
     return e ? [e.player1, e.player2].filter((x): x is string => !!x).map((x) => names[x] ?? '…').join(' & ') : t.tour.tbd;
   };
+  /** The same, name by name (a house player's name opens their card). */
+  const whoIn = (entryId: string | null) => {
+    const e = entryId ? byId.get(entryId) : null;
+    return e ? [e.player1, e.player2].filter((x): x is string => !!x).map((x) => ({ id: x, name: names[x] ?? '…' })) : [];
+  };
+  const house = p.house ?? {};
+  const [houseCard, setHouseCard] = useState<HousePlayer | null>(null);
+  /** Two real people are enough for a free tournament anyone can join: house players take the other spots. */
+  const fills = fillsWithHouse({ buyIn: tour.buy_in, realPrize: tour.real_prize, official: tour.official, visibility: tour.visibility ?? 'private' });
+  const minPeople = fills ? HOUSE_FILL.minPeople : TOURNAMENT.minPlayers;
+  const minPeopleText = fills ? t.tour.minPeopleHouse : t.tour.minPeople;
+  /** The trophy and the bonus XP: an official tournament, or four real people in it. */
+  const trophy = givesTrophy(tour.official, entries.flatMap(peopleOf).length);
   const scheduled = tour.phase === 'lobby' && tour.starts_at ? new Date(tour.starts_at).getTime() : null;
   const now = useNow(scheduled !== null || matches.some((m) => m.status === 'ready'));
   const players = entries.flatMap((e) => [e.player1, e.player2].filter((x): x is string => !!x));
@@ -490,10 +507,10 @@ export function TournamentView(p: TournamentViewProps) {
             <>
               {isHost && (
                 <>
-                  {checkInIsOpen && here === players.length && people >= TOURNAMENT.minPlayers
+                  {checkInIsOpen && here === players.length && people >= minPeople
                     ? <button className="btn primary wide" disabled={p.busy} onClick={p.onStart}>{t.tour.startNow}</button>
                     : <p className="fine">{t.tour.autoStart} {checkInIsOpen ? t.tour.startNowHint : ''}</p>}
-                  <p className="fine">{t.tour.minPeople}</p>
+                  <p className="fine">{minPeopleText}</p>
                   <button className="link-btn signout" onClick={p.onCancel}>{t.tour.cancel}</button>
                 </>
               )}
@@ -501,8 +518,8 @@ export function TournamentView(p: TournamentViewProps) {
             </>
           ) : isHost ? (
             <>
-              <button className="btn primary wide" disabled={p.busy || people < TOURNAMENT.minPlayers} onClick={p.onStart}>{t.tour.start}</button>
-              <p className="fine">{t.tour.minPeople}</p>
+              <button className="btn primary wide" disabled={p.busy || people < minPeople} onClick={p.onStart}>{t.tour.start}</button>
+              <p className="fine">{minPeopleText}</p>
               <button className="link-btn signout" onClick={p.onCancel}>{t.tour.cancel}</button>
             </>
           ) : (
@@ -527,19 +544,29 @@ export function TournamentView(p: TournamentViewProps) {
           );
         }
         const semis = entries.filter((e) => e.placement === 3);
+        // A house player takes no prize: when one stands first or second, say who the fichas went to.
+        const passed = tour.pot > 0 && [champ, runner].some((e) => e && peopleOf(e).length === 0);
+        const takers = prizeTakers(entries.map((e) => ({ id: e.id, players: peopleOf(e), placement: e.placement })), champ.id, runner ? [runner.id] : []);
+        const paid = passed ? prizes(tour.pot, takers.first, takers.second) : [];
         return (
           <section className="tour-podium" aria-label={t.tour.champion}>
             <TrophyCup size={112} className="champion-cup" />
             <span className="podium-label">{mine?.id === champ.id ? t.tour.youWon : t.tour.champion}</span>
             <b className="champ-name">{label(champ.id)}</b>
-            {tour.pot > 0 && <small className="podium-prize">{t.tour.prize}: 🪙 {first.toLocaleString()}</small>}
+            {tour.pot > 0 && !passed && <small className="podium-prize">{t.tour.prize}: 🪙 {first.toLocaleString()}</small>}
+            {passed && (
+              <p className="podium-passed">
+                <small>{t.house.prizePass}</small>
+                {paid.map((x) => <span key={x.userId}>{names[x.userId] ?? '…'} <b>🪙 {x.amount.toLocaleString()}</b></span>)}
+              </p>
+            )}
             {(runner || semis.length > 0) && (
               <div className="podium-rest">
                 {runner && (
                   <div className="podium-row">
                     <TrophyCup size={30} metal="silver" />
                     <span><small>{t.tour.runnerUp}</small><b>{label(runner.id)}</b></span>
-                    {tour.pot > 0 && <small className="podium-prize">🪙 {second.toLocaleString()}</small>}
+                    {tour.pot > 0 && !passed && <small className="podium-prize">🪙 {second.toLocaleString()}</small>}
                   </div>
                 )}
                 {semis.length > 0 && (
@@ -554,9 +581,10 @@ export function TournamentView(p: TournamentViewProps) {
         );
       })()}
       {celebrate && champEntry && (
-        <ChampionCelebration tournament={tour.name} names={label(champEntry.id)} prize={first} pair={tour.mode === '2v2'}
+        <ChampionCelebration tournament={tour.name} names={label(champEntry.id)} prize={first} pair={tour.mode === '2v2'} trophy={trophy}
           onClose={() => { markTrophySeen(tour.id); setCelebrated(true); }} />
       )}
+      {houseCard && <HouseCard player={houseCard} onClose={() => setHouseCard(null)} />}
 
       {tour.phase === 'playing' && mine && (() => {
         if (mine.eliminated_round && tour.rounds) {
@@ -596,7 +624,8 @@ export function TournamentView(p: TournamentViewProps) {
               <h4>{t.tour.stages[stage(r, tour.rounds!)]}</h4>
               <div className="br-matches">
                 {matches.filter((m) => m.round === r).map((m) => (
-                  <MatchCard key={m.id} m={m} mine={mine} label={label} now={now} onPlay={p.onPlay} onWatch={p.onWatch} />
+                  <MatchCard key={m.id} m={m} mine={mine} label={label} who={whoIn} onHouse={(id) => house[id] && setHouseCard(house[id])}
+                    now={now} onPlay={p.onPlay} onWatch={p.onWatch} />
                 ))}
               </div>
             </div>
@@ -654,7 +683,7 @@ function PartnerMatchingPicker({ value, onChange }: { value: PartnerMatching; on
 function useWeekly(id: string | undefined): boolean | null {
   const [weekly, setWeekly] = useState<boolean | null>(null);
   useEffect(() => {
-    if (!id) return;
+    if (!id || !supabase) return; // (no database in the offline preview)
     let on = true;
     supabase.from('tournaments').select('weekly').eq('id', id).maybeSingle()
       .then(({ data, error }) => { if (on) setWeekly(error || !data ? null : !!(data as { weekly?: boolean }).weekly); });
@@ -864,9 +893,12 @@ function MatchupsPanel({ tour, entries, pairs, xp, mine, admin, busy, label, onP
   );
 }
 
-function MatchCard({ m, mine, label, now, onPlay, onWatch }: {
+function MatchCard({ m, mine, label, who, onHouse, now, onPlay, onWatch }: {
   m: MatchRow; mine: EntryRow | null; label: (id: string | null) => string; now: number; onPlay: (roomId: string) => void;
   onWatch?: (roomId: string) => void;
+  /** An entry name by name: a house player's name opens their card (the mark is there). */
+  who?: (id: string | null) => { id: string; name: string }[];
+  onHouse?: (id: string) => void;
 }) {
   const { t } = useI18n();
   const isMine = !!mine && (m.entry_a === mine.id || m.entry_b === mine.id);
@@ -876,9 +908,19 @@ function MatchCard({ m, mine, label, now, onPlay, onWatch }: {
     const won = !!m.winner && m.winner === entryId;
     const lost = (!!m.winner || nobody) && !!entryId && m.winner !== entryId;
     const text = entryId ? label(entryId) : m.result === 'bye' ? t.tour.bye : nobody ? '—' : t.tour.tbd;
+    const people = entryId && who && onHouse ? who(entryId) : [];
     return (
       <div key={key} className={`br-side ${won ? 'won' : ''} ${lost ? 'lost' : ''} ${mine && entryId === mine.id ? 'me' : ''} ${entryId ? '' : 'empty'}`}>
-        <span>{text}</span>{won && <b>✓</b>}
+        <span>
+          {people.some((x) => isHouseId(x.id))
+            ? people.map((x, i) => (
+              <span key={x.id}>
+                {i > 0 && ' & '}
+                {isHouseId(x.id) ? <button className="br-house" onClick={() => onHouse!(x.id)}>{x.name}</button> : x.name}
+              </span>
+            ))
+            : text}
+        </span>{won && <b>✓</b>}
       </div>
     );
   };

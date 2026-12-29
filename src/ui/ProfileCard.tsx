@@ -2,7 +2,7 @@
 // tournaments they won, and adding them as a friend. At the table it also carries
 // actions for that player (mute, report).
 import type { ReactNode } from 'react';
-import { levelFromXp, xpForLevel } from '../../supabase/functions/_shared/table.ts';
+import { levelFromXp, levelTitle, xpForLevel } from '../../supabase/functions/_shared/table.ts';
 import { useI18n } from '../i18n';
 import { timeAgo, useLastSeen } from '../lib/presence';
 import type { PlayerStats } from '../lib/useRoom';
@@ -56,6 +56,35 @@ export function ProfileCard({ stats, onClose, actions, loading = false, online }
           <div className="half"><b>{n(`🪙 ${stats.biggest_pot.toLocaleString()}`)}</b><small>{t.stats.biggestPot}</small></div>
           <div className="span2"><b>{n(`🏆 ${stats.tournaments_won ?? 0}`)}</b><small>{t.tour.trophies}</small></div>
         </div>
+        <button className="btn ghost wide" onClick={onClose}>{t.close}</button>
+      </div>
+    </div>
+  );
+}
+
+/** The small mark on a house player's card. */
+export function HouseMark({ size = 15 }: { size?: number }) {
+  return (
+    <svg className="house-icon" width={size} height={size} viewBox="0 0 16 16" aria-hidden>
+      <path d="M8 1.6 1.4 7.3h1.9v6.3h3.5V9.9h2.4v3.7h3.5V7.3h1.9z" fill="currentColor" />
+    </svg>
+  );
+}
+
+/**
+ * A house player's card: who sits there, and the small mark that says Capicúa seats them.
+ * No record to show, nobody to add as a friend, mute or report.
+ */
+export function HouseCard({ player, onClose }: { player: { name: string; level: number; avatar?: string | null }; onClose: () => void }) {
+  const { t, lang } = useI18n();
+  return (
+    <div className="sheet-backdrop" onClick={onClose}>
+      <div className="sheet profile-card house-card" onClick={(e) => e.stopPropagation()}>
+        <div className="avatar big"><Avatar name={player.name} url={player.avatar} /></div>
+        <h2>{player.name}</h2>
+        <span className="level-badge big"><b>{player.level}</b> {levelTitle(player.level)[lang]}</span>
+        <p className="house-mark"><HouseMark /> {t.house.tag}</p>
+        <p className="fine house-about">{t.house.about}</p>
         <button className="btn ghost wide" onClick={onClose}>{t.close}</button>
       </div>
     </div>

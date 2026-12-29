@@ -48,8 +48,13 @@ describe('what a game earns', () => {
     expect(earnsRewards('public', 4)).toBe(true);
   });
 
-  it('private tables and tournaments are not touched by this rule', () => {
+  it('a table someone set up themselves keeps its rewards; a tournament match between people too', () => {
     expect(earnsRewards('custom', 1)).toBe(true);
     expect(earnsRewards('tournament', 2)).toBe(true);
+    expect(earnsRewards('tournament', 4)).toBe(true);
+  });
+
+  it('a tournament match against house players alone earns nothing either', () => {
+    expect(earnsRewards('tournament', 1)).toBe(false);
   });
 });
